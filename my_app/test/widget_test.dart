@@ -29,7 +29,7 @@ void main() {
 
     await tester.tap(find.text('Focus'));
     await tester.pumpAndSettle();
-    expect(find.text('Focus tab'), findsOneWidget);
+    expect(find.text('Start'), findsOneWidget);
 
     await tester.tap(find.text('Limits'));
     await tester.pumpAndSettle();
@@ -37,7 +37,7 @@ void main() {
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Settings tab'), findsOneWidget);
+    expect(find.text('Permissions & setup'), findsOneWidget);
 
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();

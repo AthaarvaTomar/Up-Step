@@ -64,6 +64,7 @@ class FocusBlockerService : AccessibilityService() {
     private var lastBlockedMs: Long = 0L
 
     private var midSessionRunnable: Runnable? = null
+    private var strictFocusRunnable: Runnable? = null
     private var screenReceiverRegistered = false
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -218,6 +219,13 @@ class FocusBlockerService : AccessibilityService() {
             return
         }
 
+        // If we are in a Pomodoro break, schedule a wakeup for the next focus window
+        // so staying inside a restricted app still blocks the moment the break ends.
+        val nextFocusStartMs = store.getNextFocusWindowStartMs(pkg, nowMs)
+        if (nextFocusStartMs != null) {
+            scheduleStrictFocusTransition(pkg, nextFocusStartMs - nowMs)
+        }
+
         // 2. Daily limit check (respecting local midnight rollover & pending changes).
         val effectiveLimit = store.getEffectiveLimit(pkg, nowMs) ?: return
         if (effectiveLimit.limitMinutes <= 0) return
@@ -258,9 +266,22 @@ class FocusBlockerService : AccessibilityService() {
         mainHandler.postDelayed(runnable, remainingMs.coerceAtLeast(250L))
     }
 
+    private fun scheduleStrictFocusTransition(pkg: String, delayMs: Long) {
+        strictFocusRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            if (!isScreenUnlockedAndInteractive()) return@Runnable
+            if (currentForegroundPkg != pkg || overlayController.isShowing) return@Runnable
+            evaluateForegroundApp(pkg, bypassDebounce = true)
+        }
+        strictFocusRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs.coerceAtLeast(250L))
+    }
+
     private fun cancelMidSessionTimer() {
         midSessionRunnable?.let { mainHandler.removeCallbacks(it) }
         midSessionRunnable = null
+        strictFocusRunnable?.let { mainHandler.removeCallbacks(it) }
+        strictFocusRunnable = null
     }
 
     private fun triggerBlock(

@@ -29,6 +29,7 @@ data class FocusWindow(
 data class StrictSchedule(
     val blockedPackages: Set<String>,
     val focusWindows: List<FocusWindow>,
+    val hasPackageSnapshot: Boolean = false,
 )
 
 /**
@@ -206,6 +207,7 @@ class BlockerStore(context: Context) {
         val raw = prefs.getString(KEY_STRICT_SCHEDULE, null) ?: return null
         return try {
             val obj = JSONObject(raw)
+            val hasPackageSnapshot = obj.has("blockedPackages") && !obj.isNull("blockedPackages")
             val blocked = HashSet<String>()
             val pkgArr = obj.optJSONArray("blockedPackages")
             if (pkgArr != null) {
@@ -226,7 +228,11 @@ class BlockerStore(context: Context) {
                     }
                 }
             }
-            StrictSchedule(blockedPackages = blocked, focusWindows = windows)
+            StrictSchedule(
+                blockedPackages = blocked,
+                focusWindows = windows,
+                hasPackageSnapshot = hasPackageSnapshot,
+            )
         } catch (_: Exception) {
             null
         }
@@ -247,12 +253,35 @@ class BlockerStore(context: Context) {
 
         // Prefer the session-start package snapshot so turning off `focusOnly`
         // mid-session cannot act as a loophole (PRD section 4.2).
-        if (schedule.blockedPackages.isNotEmpty()) {
+        if (schedule.hasPackageSnapshot || schedule.blockedPackages.isNotEmpty()) {
             return schedule.blockedPackages.contains(packageName)
         }
 
         val limit = getEffectiveLimit(packageName, nowMs) ?: return false
         return limit.focusOnly || limit.limitMinutes > 0
+    }
+
+    /**
+     * Returns the start timestamp (ms) of the next focus window after [nowMs]
+     * if [packageName] is in the session's blocked snapshot, or `null` otherwise.
+     */
+    @Synchronized
+    fun getNextFocusWindowStartMs(
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long? {
+        val schedule = getStrictSchedule() ?: return null
+        val isRestricted = if (schedule.hasPackageSnapshot || schedule.blockedPackages.isNotEmpty()) {
+            schedule.blockedPackages.contains(packageName)
+        } else {
+            val limit = getEffectiveLimit(packageName, nowMs)
+            limit != null && (limit.focusOnly || limit.limitMinutes > 0)
+        }
+        if (!isRestricted) return null
+
+        return schedule.focusWindows
+            .filter { it.startMs > nowMs }
+            .minOfOrNull { it.startMs }
     }
 
     @Synchronized

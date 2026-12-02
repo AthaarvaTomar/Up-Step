@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/focus/focus_screen.dart';
 import '../features/limits/limits_screen.dart';
+import '../features/onboarding/onboarding_screen.dart';
 import 'app_shell.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
@@ -53,6 +54,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingScreen(),
       ),
     ],
   );
