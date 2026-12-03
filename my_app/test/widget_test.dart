@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focusmeme/app/app.dart';
+import 'package:focusmeme/data/app_limit.dart';
+import 'package:focusmeme/data/focus_session.dart';
 import 'package:focusmeme/features/limits/limits_providers.dart';
+import 'package:focusmeme/features/limits/limits_stream_provider.dart';
+import 'package:focusmeme/features/stats/stats_providers.dart';
 import 'package:focusmeme/native/blocker_channel.dart';
 import 'package:focusmeme/native/installed_app.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +21,12 @@ void main() {
             BlockerChannel(isAndroidOverride: false),
           ),
           installedAppsProvider.overrideWith((ref) async => const <InstalledApp>[]),
+          limitsStreamProvider.overrideWith(
+            (ref) => Stream.value(const <AppLimit>[]),
+          ),
+          sessionsStreamProvider.overrideWith(
+            (ref) => Stream.value(const <FocusSession>[]),
+          ),
         ],
         child: const FocusMemeApp(),
       ),
@@ -24,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Starts on the Home branch.
-    expect(find.text('Home tab'), findsOneWidget);
+    expect(find.text('Focus minutes today'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
 
     await tester.tap(find.text('Focus'));
@@ -41,6 +51,6 @@ void main() {
 
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('Home tab'), findsOneWidget);
+    expect(find.text('Focus minutes today'), findsOneWidget);
   });
 }

@@ -46,6 +46,31 @@ class OnboardingScreen extends ConsumerWidget {
                 'Enable these permissions so FocusMeme can detect restricted '
                 'apps, track daily limits, and stay alive in the background.',
               ),
+              const SizedBox(height: 12),
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Accessibility Service Disclosure',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'FocusMeme uses the Accessibility Service API to detect '
+                        'the foreground app so it can enforce your daily limits '
+                        'and strict focus sessions. When enabled, window '
+                        'content is inspected in memory only while a system '
+                        'installer or launcher uninstall dialog is open (to '
+                        'show an optional farewell meme) and is never stored '
+                        'or transmitted.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(height: 16),
               Card(
                 child: Column(

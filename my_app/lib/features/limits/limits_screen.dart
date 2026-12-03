@@ -18,6 +18,11 @@ class LimitsScreen extends ConsumerWidget {
       if (limit.focusOnly) 'Focus-only',
     ];
     final summary = parts.isEmpty ? 'No limit set' : parts.join(' • ');
+    final hasPending =
+        limit.pendingRemove == true || limit.pendingMinutes != null;
+    if (hasPending) {
+      return '$summary • Pending change, applies tomorrow\n${limit.packageName}';
+    }
     return '$summary\n${limit.packageName}';
   }
 

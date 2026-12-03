@@ -35,6 +35,8 @@ class MemeOverlayController(private val serviceContext: Context) {
     companion object {
         private const val MAX_MEME_DURATION_MS = 15_000L
         private const val IMAGE_DISPLAY_DURATION_MS = 5_000L
+        private const val FAREWELL_DURATION_MS = 7_000L
+        private const val FAREWELL_STRIP_HEIGHT_DP = 180
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -49,12 +51,31 @@ class MemeOverlayController(private val serviceContext: Context) {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var dismissRunnable: Runnable? = null
 
+    @Volatile
+    var isShowingFarewell: Boolean = false
+        private set
+
     val isShowing: Boolean
         get() = rootView != null
 
     fun show(meme: MemeMedia, onDismissed: (() -> Unit)? = null) {
         mainHandler.post {
             showOnMainThread(meme, onDismissed)
+        }
+    }
+
+    /**
+     * Plays a partial, non-touchable top-strip farewell meme (5-8 s) over the
+     * system uninstall dialog so Confirm/Cancel buttons remain visible and
+     * tappable (PRD section 4.5).
+     */
+    fun showFarewellStrip(
+        meme: MemeMedia,
+        durationMs: Long = FAREWELL_DURATION_MS,
+        onDismissed: (() -> Unit)? = null,
+    ) {
+        mainHandler.post {
+            showFarewellOnMainThread(meme, durationMs, onDismissed)
         }
     }
 
@@ -125,6 +146,72 @@ class MemeOverlayController(private val serviceContext: Context) {
         val runnable = Runnable { dismissOnMainThread(onDismissed) }
         dismissRunnable = runnable
         mainHandler.postDelayed(runnable, maxDurationMs)
+    }
+
+    private fun showFarewellOnMainThread(
+        meme: MemeMedia,
+        durationMs: Long,
+        onDismissed: (() -> Unit)?,
+    ) {
+        if (rootView != null) return
+
+        val density = serviceContext.resources.displayMetrics.density
+        val stripHeightPx = (FAREWELL_STRIP_HEIGHT_DP * density).toInt()
+        val marginPx = (12 * density).toInt()
+
+        val container = FrameLayout(serviceContext).apply {
+            setBackgroundColor(Color.BLACK)
+            setPadding(marginPx, marginPx, marginPx, marginPx)
+        }
+
+        val mediaView = if (meme.isVideo) {
+            buildVideoView(meme, onDismissed)
+        } else {
+            buildImageView(meme)
+        }
+
+        if (mediaView == null) {
+            onDismissed?.invoke()
+            return
+        }
+
+        container.addView(
+            mediaView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER,
+            ),
+        )
+
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            stripHeightPx,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            flags,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        }
+
+        try {
+            windowManager.addView(container, params)
+            rootView = container
+            isShowingFarewell = true
+        } catch (_: Exception) {
+            cleanupMediaOnly()
+            onDismissed?.invoke()
+            return
+        }
+
+        val clampedMs = durationMs.coerceIn(5_000L, 8_000L)
+        val runnable = Runnable { dismissOnMainThread(onDismissed) }
+        dismissRunnable = runnable
+        mainHandler.postDelayed(runnable, clampedMs)
     }
 
     private fun buildVideoView(meme: MemeMedia, onDismissed: (() -> Unit)?): View? {
@@ -269,6 +356,7 @@ class MemeOverlayController(private val serviceContext: Context) {
 
         val view = rootView
         rootView = null
+        isShowingFarewell = false
         if (view != null) {
             try {
                 windowManager.removeViewImmediate(view)

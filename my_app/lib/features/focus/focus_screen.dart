@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/focus_session.dart';
@@ -206,6 +207,12 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/clock'),
+          icon: const Icon(Icons.nightlight_round),
+          label: const Text('Clock mode'),
+        ),
+        const SizedBox(height: 8),
         if (pomodoro.quitRequestedAtMs == null)
           OutlinedButton(
             onPressed: () => ref.read(pomodoroProvider.notifier).requestQuit(),

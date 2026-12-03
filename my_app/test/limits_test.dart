@@ -124,11 +124,14 @@ void main() {
 
       expect(find.textContaining('15 min/day • Focus-only'), findsOneWidget);
 
-      // Delete the limit.
+      // Delete the limit (M7: schedules removal for tomorrow).
       await tester.tap(find.byIcon(Icons.delete_outline));
       await tester.pumpAndSettle();
 
-      expect(find.text('No app limits yet. Tap + to add one.'), findsOneWidget);
+      expect(
+        find.textContaining('Pending change, applies tomorrow'),
+        findsOneWidget,
+      );
     });
   });
 }

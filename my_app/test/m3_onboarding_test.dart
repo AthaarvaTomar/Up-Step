@@ -127,6 +127,8 @@ void main() {
     await tester.tap(find.text('Enable').first);
     expect(channel.accessibilityClicks, 1);
 
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open'));
     expect(channel.autostartClicks, 1);
 

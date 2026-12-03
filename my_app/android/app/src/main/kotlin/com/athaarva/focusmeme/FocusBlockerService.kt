@@ -25,6 +25,7 @@ class FocusBlockerService : AccessibilityService() {
     companion object {
         private const val EVENT_DEBOUNCE_MS = 1_500L
         private const val BLOCK_DEBOUNCE_MS = 1_500L
+        private const val FAREWELL_DEBOUNCE_MS = 10_000L
 
         @Volatile
         var instance: FocusBlockerService? = null
@@ -62,6 +63,7 @@ class FocusBlockerService : AccessibilityService() {
     private var lastEventMs: Long = 0L
     private var lastBlockedPkg: String? = null
     private var lastBlockedMs: Long = 0L
+    private var lastFarewellMs: Long = 0L
 
     private var midSessionRunnable: Runnable? = null
     private var strictFocusRunnable: Runnable? = null
@@ -99,11 +101,30 @@ class FocusBlockerService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (overlayController.isShowing) return
+        val eventType = event.eventType
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            return
+        }
 
         val pkg = event.packageName?.toString()?.trim().orEmpty()
         if (pkg.isEmpty()) return
+
+        // If user dismissed/left the uninstall dialog, hide the partial farewell strip.
+        if (overlayController.isShowingFarewell &&
+            !UninstallDetector.isInstallerOrLauncher(pkg, launcherPackages)
+        ) {
+            overlayController.dismiss()
+        }
+
+        if (overlayController.isShowing) return
+
+        if (UninstallDetector.isInstallerOrLauncher(pkg, launcherPackages)) {
+            maybeShowUninstallFarewell(pkg)
+        }
+
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
 
         // Ignore keyboards, System UI, FocusMeme itself, and active home launchers.
         if (isIgnoredPackage(pkg)) {
@@ -124,6 +145,31 @@ class FocusBlockerService : AccessibilityService() {
         lastEventMs = nowMs
 
         evaluateForegroundApp(pkg, bypassDebounce = false)
+    }
+
+    private fun maybeShowUninstallFarewell(pkg: String) {
+        if (!store.getSettings().farewellMemeOn) return
+
+        val nowMs = System.currentTimeMillis()
+        if ((nowMs - lastFarewellMs) < FAREWELL_DEBOUNCE_MS) return
+
+        val isOwnUninstall = UninstallDetector.isUninstallDialogForApp(
+            pkg = pkg,
+            rootNode = rootInActiveWindow,
+            appLabel = "FocusMeme",
+            ownPackageName = applicationContext.packageName,
+            launcherPackages = launcherPackages,
+        )
+        if (!isOwnUninstall) return
+
+        val meme = memeSelector.pickMeme(
+            reason = BlockReason.UNINSTALL_ATTEMPT,
+            attemptsTodayForApp = 0,
+            nowMs = nowMs,
+        ) ?: return
+
+        lastFarewellMs = nowMs
+        overlayController.showFarewellStrip(meme)
     }
 
     override fun onInterrupt() {

@@ -8,27 +8,23 @@ import '../../data/limits_repository.dart';
 import '../../native/blocker_channel.dart';
 import '../../native/blocker_sync_service.dart';
 import '../../native/installed_app.dart';
+import 'limit_rules.dart';
 import 'limits_stream_provider.dart';
 
-/// Provides the active [LimitsRepository] implementation.
-///
-/// Currently returns [StubLimitsRepository] so the UI compiles before M1
-/// Firestore code is written.
-/// TODO [ME]: Once you implement `FirestoreLimitsRepository`, swap this to:
-/// `return FirestoreLimitsRepository(FirebaseFirestore.instance);`
+import 'package:firebase_core/firebase_core.dart';
+
+import '../../data/firestore_limits_repository.dart';
+
 final limitsRepositoryProvider = Provider<LimitsRepository>((ref) {
   final stub = StubLimitsRepository();
   ref.onDispose(stub.dispose);
   return stub;
 });
 
-/// Provides the [BlockerChannel] bridge used to call native Kotlin methods.
 final blockerChannelProvider = Provider<BlockerChannel>((ref) {
   return BlockerChannel();
 });
 
-/// Provides the local-first, debounced [BlockerSyncService] that pushes limits,
-/// settings, and Pomodoro schedules to native Android storage.
 final blockerSyncServiceProvider = Provider<BlockerSyncService>((ref) {
   final service = BlockerSyncService(ref.watch(blockerChannelProvider));
   ref.onDispose(service.dispose);
@@ -83,26 +79,67 @@ class LimitsActionsNotifier extends AsyncNotifier<void> {
     });
   }
 
-  /// Updates an existing [AppLimit] locally to native first, then backs up to Firestore.
+  /// Updates an existing [AppLimit] using the M7 raise-tomorrow rule:
+  /// lower/tightening applies now; raises schedule `pendingMinutes` for tomorrow.
   Future<void> updateLimit(AppLimit limit) async {
-    ref.read(blockerSyncServiceProvider).applyLocalLimit(limit);
+    final existing = ref.read(limitsByPackageProvider)[limit.packageName];
+    final effective = existing == null
+        ? limit
+        : applyLimitEditRule(existing, limit);
+
+    ref.read(blockerSyncServiceProvider).applyLocalLimit(effective);
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final uid = await ref.read(authUidProvider.future);
-      await ref.read(limitsRepositoryProvider).updateLimit(uid, limit);
+      await ref.read(limitsRepositoryProvider).updateLimit(uid, effective);
     });
   }
 
-  /// Deletes the limit for [packageName] locally in native first, then in Firestore.
+  /// Schedules removal of [packageName] for tomorrow (M7 raise-tomorrow rule)
+  /// so the active limit remains enforced for the rest of today.
   Future<void> deleteLimit(String packageName) async {
-    ref.read(blockerSyncServiceProvider).removeLocalLimit(packageName);
+    final existing = ref.read(limitsByPackageProvider)[packageName];
+    if (existing == null) {
+      ref.read(blockerSyncServiceProvider).removeLocalLimit(packageName);
+      state = const AsyncLoading();
+      state = await AsyncValue.guard(() async {
+        final uid = await ref.read(authUidProvider.future);
+        await ref.read(limitsRepositoryProvider).deleteLimit(uid, packageName);
+      });
+      return;
+    }
+
+    final pending = applyLimitDeleteRule(existing);
+    ref.read(blockerSyncServiceProvider).applyLocalLimit(pending);
 
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final uid = await ref.read(authUidProvider.future);
-      await ref.read(limitsRepositoryProvider).deleteLimit(uid, packageName);
+      await ref.read(limitsRepositoryProvider).updateLimit(uid, pending);
     });
+  }
+
+  /// Resolves any limits whose `pendingFrom` date has arrived (today or earlier).
+  Future<void> applyDuePendingLimits(List<AppLimit> limits) async {
+    final now = DateTime.now();
+    final repo = ref.read(limitsRepositoryProvider);
+    final syncService = ref.read(blockerSyncServiceProvider);
+    String? uid;
+
+    for (final limit in limits) {
+      final resolved = resolvePendingLimitForDate(limit, now: now);
+      if (resolved == limit) continue;
+
+      final resolvedUid = (uid ??= await ref.read(authUidProvider.future))!;
+      if (resolved == null) {
+        syncService.removeLocalLimit(limit.packageName);
+        await repo.deleteLimit(resolvedUid, limit.packageName);
+      } else {
+        syncService.applyLocalLimit(resolved);
+        await repo.updateLimit(resolvedUid, resolved);
+      }
+    }
   }
 }
 

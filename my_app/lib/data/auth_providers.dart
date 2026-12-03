@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 /// Exposes the app's [FirebaseAuth] instance (overridable in tests).
 final firebaseAuthProvider = Provider<FirebaseAuth>((ref) {
@@ -33,3 +36,55 @@ final authUidProvider = FutureProvider<String>((ref) async {
   }
   return user.uid;
 });
+
+/// Supplies a Google [AuthCredential] for linking an anonymous account.
+/// Overridable in tests to avoid invoking platform Google Sign-In UI.
+typedef GoogleCredentialFactory = Future<AuthCredential?> Function();
+
+final googleCredentialFactoryProvider = Provider<GoogleCredentialFactory>((ref) {
+  return () async {
+    final googleSignIn = GoogleSignIn.instance;
+    await googleSignIn.initialize();
+    final account = await googleSignIn.authenticate();
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw StateError('Google Sign-In did not return an ID token.');
+    }
+    return GoogleAuthProvider.credential(idToken: idToken);
+  };
+});
+
+/// Links the current anonymous Firebase user to a Google account so limits,
+/// sessions, and stats survive app reinstalls (M7).
+class GoogleLinkNotifier extends AsyncNotifier<void> {
+  @override
+  FutureOr<void> build() {}
+
+  Future<void> linkWithGoogle() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(() async {
+      final auth = ref.read(firebaseAuthProvider);
+      var user = auth.currentUser;
+      if (user == null) {
+        await ref.read(authUidProvider.future);
+        user = auth.currentUser;
+      }
+      if (user == null) {
+        throw StateError('No signed-in user available to link.');
+      }
+      if (!user.isAnonymous) {
+        return;
+      }
+
+      final credential = await ref.read(googleCredentialFactoryProvider)();
+      if (credential == null) return;
+
+      await user.linkWithCredential(credential);
+      ref.invalidate(authUserProvider);
+    });
+  }
+}
+
+final googleLinkProvider = AsyncNotifierProvider<GoogleLinkNotifier, void>(
+  GoogleLinkNotifier.new,
+);

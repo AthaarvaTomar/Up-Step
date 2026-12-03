@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/focus/clock_screen.dart';
 import '../features/focus/focus_screen.dart';
 import '../features/limits/limits_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
@@ -58,6 +59,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/onboarding',
         builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/clock',
+        builder: (context, state) => const ClockScreen(),
       ),
     ],
   );

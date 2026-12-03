@@ -15,29 +15,31 @@ class FirestoreLimitsRepository implements LimitsRepository {
 
   final FirebaseFirestore firestore;
 
+  CollectionReference<Map<String, dynamic>> _limitsCollection(String uid) {
+    return firestore.collection('users').doc(uid).collection('limits');
+  }
+
   @override
   Stream<List<AppLimit>> watchLimits(String uid) {
-    throw UnimplementedError('TODO [ME]: stream users/$uid/limits snapshots');
+    return _limitsCollection(uid).snapshots().map(
+      (snapshot) => snapshot.docs
+          .map((doc) => AppLimit.fromMap(doc.id, doc.data()))
+          .toList(),
+    );
   }
 
   @override
   Future<void> addLimit(String uid, AppLimit limit) {
-    throw UnimplementedError(
-      'TODO [ME]: write limit.toMap() to users/$uid/limits/${limit.packageName}',
-    );
+    return _limitsCollection(uid).doc(limit.packageName).set(limit.toMap());
   }
 
   @override
   Future<void> updateLimit(String uid, AppLimit limit) {
-    throw UnimplementedError(
-      'TODO [ME]: update users/$uid/limits/${limit.packageName}',
-    );
+    return _limitsCollection(uid).doc(limit.packageName).set(limit.toMap());
   }
 
   @override
   Future<void> deleteLimit(String uid, String packageName) {
-    throw UnimplementedError(
-      'TODO [ME]: delete users/$uid/limits/$packageName',
-    );
+    return _limitsCollection(uid).doc(packageName).delete();
   }
 }
