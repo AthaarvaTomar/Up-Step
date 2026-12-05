@@ -2,22 +2,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/home_screen.dart';
 import '../../data/app_limit.dart';
 import '../../native/installed_app.dart';
 import 'limits_providers.dart';
 import 'limits_stream_provider.dart';
 
-/// Basic stock Material 3 screen for viewing, adding, editing, and deleting
-/// per-app limits (UI polish deferred to M9).
+/// Screen for viewing, adding, editing, and deleting per-app daily usage limits.
 class LimitsScreen extends ConsumerWidget {
   const LimitsScreen({super.key});
 
   String _formatSubtitle(AppLimit limit) {
-    final parts = <String>[
-      if (limit.limitMinutes > 0) '${limit.limitMinutes} min/day',
-      if (limit.focusOnly) 'Focus-only',
-    ];
-    final summary = parts.isEmpty ? 'No limit set' : parts.join(' • ');
+    final summary = limit.limitMinutes > 0
+        ? '${formatHoursMinutes(limit.limitMinutes)} / day'
+        : 'No daily limit set';
     final hasPending =
         limit.pendingRemove == true || limit.pendingMinutes != null;
     if (hasPending) {
@@ -57,7 +55,6 @@ class LimitsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Surface mutation errors (e.g. Firestore rules or TODO stub errors) via SnackBar.
     ref.listen<AsyncValue<void>>(limitsActionsProvider, (previous, next) {
       if (next.hasError && next.error != previous?.error) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -82,7 +79,7 @@ class LimitsScreen extends ConsumerWidget {
         : localLimits;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Limits')),
+      appBar: AppBar(title: const Text('App Limits')),
       body: Column(
         children: [
           if (limitsAsync.hasError)
@@ -180,9 +177,9 @@ class _LimitEditorDialog extends StatefulWidget {
 }
 
 class _LimitEditorDialogState extends State<_LimitEditorDialog> {
+  late final TextEditingController _hoursController;
   late final TextEditingController _minutesController;
   late final TextEditingController _packageController;
-  late bool _focusOnly;
   String? _selectedPackage;
   String? _errorText;
 
@@ -192,16 +189,21 @@ class _LimitEditorDialogState extends State<_LimitEditorDialog> {
   void initState() {
     super.initState();
     final existing = widget.existing;
+    final totalMinutes = existing?.limitMinutes ?? 0;
+    final initHours = totalMinutes ~/ 60;
+    final initMins = totalMinutes % 60;
+
+    _hoursController = TextEditingController(
+      text: initHours > 0 ? '$initHours' : '',
+    );
     _minutesController = TextEditingController(
-      text: existing != null && existing.limitMinutes > 0
-          ? '${existing.limitMinutes}'
-          : '',
+      text: initMins > 0 ? '$initMins' : '',
     );
     _packageController = TextEditingController(
       text: existing?.packageName ?? '',
     );
-    _focusOnly = existing?.focusOnly ?? false;
-    _selectedPackage = existing?.packageName ??
+    _selectedPackage =
+        existing?.packageName ??
         (widget.availableApps.isNotEmpty
             ? widget.availableApps.first.packageName
             : null);
@@ -209,9 +211,20 @@ class _LimitEditorDialogState extends State<_LimitEditorDialog> {
 
   @override
   void dispose() {
+    _hoursController.dispose();
     _minutesController.dispose();
     _packageController.dispose();
     super.dispose();
+  }
+
+  void _applyPresetMinutes(int totalMinutes) {
+    final h = totalMinutes ~/ 60;
+    final m = totalMinutes % 60;
+    setState(() {
+      _hoursController.text = h > 0 ? '$h' : '';
+      _minutesController.text = m > 0 ? '$m' : '';
+      _errorText = null;
+    });
   }
 
   void _save() {
@@ -226,29 +239,33 @@ class _LimitEditorDialogState extends State<_LimitEditorDialog> {
       return;
     }
 
+    final rawHours = _hoursController.text.trim();
     final rawMinutes = _minutesController.text.trim();
-    final minutes = rawMinutes.isEmpty ? 0 : int.tryParse(rawMinutes);
-    if (minutes == null || minutes < 0) {
-      setState(() => _errorText = 'Enter a valid number of minutes.');
+    final hours = rawHours.isEmpty ? 0 : int.tryParse(rawHours);
+    final mins = rawMinutes.isEmpty ? 0 : int.tryParse(rawMinutes);
+
+    if (hours == null || mins == null || hours < 0 || mins < 0) {
+      setState(() => _errorText = 'Enter valid hours and minutes.');
       return;
     }
 
-    if (minutes == 0 && !_focusOnly) {
+    final totalMinutes = (hours * 60) + mins;
+    if (totalMinutes <= 0 || totalMinutes > 24 * 60) {
       setState(
-        () => _errorText = 'Set daily minutes (> 0) or enable Focus-only.',
+        () => _errorText = 'Set a daily limit between 1 minute and 24 hours.',
       );
       return;
     }
 
     final updated = widget.existing != null
         ? widget.existing!.copyWith(
-            limitMinutes: minutes,
-            focusOnly: _focusOnly,
+            limitMinutes: totalMinutes,
+            focusOnly: false,
           )
         : AppLimit(
             packageName: pkg,
-            limitMinutes: minutes,
-            focusOnly: _focusOnly,
+            limitMinutes: totalMinutes,
+            focusOnly: false,
           );
 
     Navigator.of(context).pop(updated);
@@ -257,7 +274,7 @@ class _LimitEditorDialogState extends State<_LimitEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(_isEditing ? 'Edit limit' : 'Add limit'),
+      title: Text(_isEditing ? 'Edit daily limit' : 'Add daily limit'),
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
@@ -307,27 +324,58 @@ class _LimitEditorDialogState extends State<_LimitEditorDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
-              TextField(
-                controller: _minutesController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Daily limit (minutes)',
-                  hintText: 'e.g. 30',
-                ),
-              ),
-              const SizedBox(height: 12),
+              const Text('Daily usage limit'),
+              const SizedBox(height: 8),
               Row(
                 children: [
-                  const Expanded(child: Text('Focus-only (block in Pomodoro)')),
-                  Switch(
-                    value: _focusOnly,
-                    onChanged: (value) {
-                      setState(() {
-                        _focusOnly = value;
-                        _errorText = null;
-                      });
-                    },
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('limit_hours_field'),
+                      controller: _hoursController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Hours',
+                        hintText: 'e.g. 4',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('limit_minutes_field'),
+                      controller: _minutesController,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: 'Minutes',
+                        hintText: 'e.g. 30',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    label: const Text('30m'),
+                    onPressed: () => _applyPresetMinutes(30),
+                  ),
+                  ActionChip(
+                    label: const Text('1h'),
+                    onPressed: () => _applyPresetMinutes(60),
+                  ),
+                  ActionChip(
+                    label: const Text('2h'),
+                    onPressed: () => _applyPresetMinutes(120),
+                  ),
+                  ActionChip(
+                    label: const Text('4h'),
+                    onPressed: () => _applyPresetMinutes(240),
                   ),
                 ],
               ),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/app_limit.dart';
 import '../data/focus_session.dart';
 import '../features/limits/limits_providers.dart';
 import '../features/onboarding/permissions_provider.dart';
@@ -11,15 +12,20 @@ import '../features/stats/stats_providers.dart';
 import '../native/blocker_models.dart';
 import '../native/installed_app.dart';
 
-/// Home tab screen (M3 "Blocking is off" banner; M7 daily usage, streak, and
-/// recent sessions).
+/// Formats a duration in minutes as a compact label (e.g. `4h`, `1h 30m`, `25m`).
+String formatHoursMinutes(int totalMinutes) {
+  final safe = totalMinutes < 0 ? 0 : totalMinutes;
+  final hours = safe ~/ 60;
+  final mins = safe % 60;
+  if (hours == 0) return '${mins}m';
+  if (mins == 0) return '${hours}h';
+  return '${hours}h ${mins}m';
+}
+
+/// Home tab screen showing current focus streak and per-app daily limit
+/// usage + remaining ("left") bars.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
-
-  String _formatMinutes(int ms) {
-    final mins = (ms / 60000).floor();
-    return '$mins min';
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,11 +47,18 @@ class HomeScreen extends ConsumerWidget {
     };
 
     final usage = usageAsync.value ?? const NativeUsageStats.empty();
-    final trackedPackages = <String>{
-      ...limitsByPackage.keys,
+
+    // Show all apps that have a configured daily limit first, followed by any
+    // other apps with recorded usage today.
+    final limitedPackages = limitsByPackage.values
+        .where((l) => l.limitMinutes > 0)
+        .map((l) => l.packageName)
+        .toList()
+      ..sort();
+    final otherUsedPackages = <String>{
       ...usage.perAppUsageMs.keys,
       ...usage.perAppAttempts.keys,
-    }.toList()..sort();
+    }.where((pkg) => !limitsByPackage.containsKey(pkg)).toList()..sort();
 
     return Scaffold(
       appBar: AppBar(
@@ -64,7 +77,7 @@ class HomeScreen extends ConsumerWidget {
             MaterialBanner(
               leading: const Icon(Icons.warning_amber_rounded),
               content: const Text(
-                'Blocking is off. Enable Accessibility so FocusMeme can block apps.',
+                'Blocking is off. Enable Accessibility so FocusMeme can enforce app limits.',
               ),
               actions: [
                 TextButton(
@@ -85,14 +98,89 @@ class HomeScreen extends ConsumerWidget {
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.local_fire_department_outlined),
-                    title: Text('${stats.streakDays}'),
+                    title: Text('${stats.streakDays} Day Focus Streak'),
                     subtitle: Text(
-                      'Day streak • ${stats.todayCompletedCount} completed, '
+                      '${stats.todayCompletedCount} completed • '
                       '${stats.todayBrokenCount} broken today',
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'App daily limits',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    TextButton(
+                      onPressed: () => context.go('/limits'),
+                      child: const Text('Manage'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (isUsageAccessOff) ...[
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.bar_chart_outlined),
+                      title: const Text('Usage Access is off'),
+                      subtitle: const Text(
+                        'Enable Usage Access so FocusMeme can calculate used and remaining time.',
+                      ),
+                      trailing: FilledButton(
+                        onPressed: () =>
+                            ref.read(blockerChannelProvider).openUsageAccess(),
+                        child: const Text('Enable'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (limitedPackages.isEmpty)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.hourglass_empty_outlined),
+                      title: const Text('No daily app limits set yet'),
+                      subtitle: const Text(
+                        'Tap Limits to set a daily cap (e.g. 4h for Instagram).',
+                      ),
+                      onTap: () => context.go('/limits'),
+                    ),
+                  )
+                else
+                  for (final pkg in limitedPackages) ...[
+                    _AppLimitUsageCard(
+                      label: appNames[pkg] ?? pkg,
+                      limit: limitsByPackage[pkg]!,
+                      usageMs: usage.perAppUsageMs[pkg] ?? 0,
+                      attempts: usage.perAppAttempts[pkg] ?? 0,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                if (otherUsedPackages.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Other app usage today',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  for (final pkg in otherUsedPackages) ...[
+                    Card(
+                      child: ListTile(
+                        dense: true,
+                        title: Text(appNames[pkg] ?? pkg),
+                        trailing: Text(
+                          formatHoursMinutes(
+                            ((usage.perAppUsageMs[pkg] ?? 0) / 60000).floor(),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                ],
+                const SizedBox(height: 16),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -111,7 +199,9 @@ class HomeScreen extends ConsumerWidget {
                               in stats.todayFocusMinutesBySubject.entries)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Text('${entry.key}: ${entry.value} min'),
+                              child: Text(
+                                '${entry.key}: ${formatHoursMinutes(entry.value)}',
+                              ),
                             ),
                       ],
                     ),
@@ -119,48 +209,12 @@ class HomeScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Today\'s app usage',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                if (isUsageAccessOff) ...[
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.bar_chart_outlined),
-                      title: const Text('Usage Access is off'),
-                      subtitle: const Text(
-                        'Enable Usage Access so FocusMeme can read today\'s app screen time.',
-                      ),
-                      trailing: FilledButton(
-                        onPressed: () =>
-                            ref.read(blockerChannelProvider).openUsageAccess(),
-                        child: const Text('Enable'),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                if (trackedPackages.isEmpty)
-                  const Text('No app usage or limits recorded today.')
-                else
-                  for (final pkg in trackedPackages) ...[
-                    _UsageRow(
-                      label: appNames[pkg] ?? pkg,
-                      usageMs: usage.perAppUsageMs[pkg] ?? 0,
-                      attempts: usage.perAppAttempts[pkg] ?? 0,
-                      limitMinutes: limitsByPackage[pkg]?.limitMinutes ?? 0,
-                      formatMinutes: _formatMinutes,
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                const SizedBox(height: 16),
-                Text(
-                  'Recent sessions',
+                  'Recent focus sessions',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
                 if (stats.recentSessions.isEmpty)
-                  const Text('No study sessions yet.')
+                  const Text('No focus sessions yet.')
                 else
                   for (final session in stats.recentSessions)
                     ListTile(
@@ -172,7 +226,7 @@ class HomeScreen extends ConsumerWidget {
                       ),
                       title: Text(session.subject),
                       subtitle: Text(
-                        '${session.focusMinutesDone} min • '
+                        '${formatHoursMinutes(session.focusMinutesDone)} • '
                         '${session.status.name} • '
                         '${DateFormat.MMMd().add_jm().format(session.startedAt.toLocal())}',
                       ),
@@ -186,43 +240,78 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _UsageRow extends StatelessWidget {
-  const _UsageRow({
+class _AppLimitUsageCard extends StatelessWidget {
+  const _AppLimitUsageCard({
     required this.label,
+    required this.limit,
     required this.usageMs,
     required this.attempts,
-    required this.limitMinutes,
-    required this.formatMinutes,
   });
 
   final String label;
+  final AppLimit limit;
   final int usageMs;
   final int attempts;
-  final int limitMinutes;
-  final String Function(int ms) formatMinutes;
 
   @override
   Widget build(BuildContext context) {
-    final usedText = formatMinutes(usageMs);
-    final limitText = limitMinutes > 0 ? ' / $limitMinutes min' : '';
-    final blocksText = attempts > 0 ? ' • $attempts blocks' : '';
+    final limitMinutes = limit.limitMinutes;
+    final usedMinutes = (usageMs / 60000).floor();
+    final remainingMinutes = (limitMinutes - usedMinutes).clamp(0, limitMinutes);
     final progress = limitMinutes > 0
         ? (usageMs / (limitMinutes * 60000)).clamp(0.0, 1.0)
-        : null;
+        : 0.0;
+    final isExhausted = limitMinutes > 0 && remainingMinutes == 0;
+
+    final usedLabel = formatHoursMinutes(usedMinutes);
+    final leftLabel = formatHoursMinutes(remainingMinutes);
+    final limitLabel = formatHoursMinutes(limitMinutes);
+    final blocksLabel = attempts > 0 ? ' • $attempts blocks' : '';
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 4),
-            Text('$usedText$limitText$blocksText'),
-            if (progress != null) ...[
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: progress),
-            ],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                Text(
+                  'Limit: $limitLabel',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('$usedLabel used$blocksLabel'),
+                Text(
+                  isExhausted ? '0m left (Limit reached)' : '$leftLabel left',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: isExhausted
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: progress,
+              color: isExhausted
+                  ? Theme.of(context).colorScheme.error
+                  : Theme.of(context).colorScheme.primary,
+            ),
           ],
         ),
       ),

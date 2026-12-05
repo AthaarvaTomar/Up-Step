@@ -2,12 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/app_limit.dart';
 import '../../data/auth_providers.dart';
 import '../../data/focus_session.dart';
 import '../../data/sessions_repository.dart';
 import '../limits/limits_providers.dart';
-import '../limits/limits_stream_provider.dart';
 import 'pomodoro_schedule.dart';
 
 /// Provides the active [SessionsRepository] implementation.
@@ -118,31 +116,31 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     }
   }
 
-  /// Starts a new Pomodoro session and pushes its schedule to native storage.
+  /// Starts a new Pomodoro session independently of App Limits.
+  ///
+  /// Persists the schedule timestamps in native storage so the timer survives
+  /// app kills, with an empty `blockedPackages` list so Pomodoro never blocks apps.
   Future<void> startSession({
     required String subject,
     int focusMin = 25,
     int breakMin = 5,
     int cycles = 4,
     int longBreakMin = 15,
+    bool skipBreak = false,
     int? nowMsOverride,
   }) async {
     final nowMs = nowMsOverride ?? DateTime.now().millisecondsSinceEpoch;
-    final limits = ref.read(limitsStreamProvider).value ?? const <AppLimit>[];
-    final blockedPackages = limits
-        .where((limit) => limit.focusOnly || limit.limitMinutes > 0)
-        .map((limit) => limit.packageName)
-        .toList(growable: false);
 
     final schedule = PomodoroSchedule.build(
       sessionId: 'session_$nowMs',
       subject: subject.trim().isEmpty ? 'Study' : subject.trim(),
       focusMin: focusMin,
-      breakMin: breakMin,
-      longBreakMin: longBreakMin,
+      breakMin: skipBreak ? 0 : breakMin,
+      longBreakMin: skipBreak ? 0 : longBreakMin,
       cycles: cycles,
+      skipBreak: skipBreak,
       startedAtMs: nowMs,
-      blockedPackages: blockedPackages,
+      blockedPackages: const <String>[],
     );
 
     final syncService = ref.read(blockerSyncServiceProvider)

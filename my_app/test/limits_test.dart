@@ -104,25 +104,34 @@ void main() {
 
       expect(find.text('No app limits yet. Tap + to add one.'), findsOneWidget);
 
-      // Add a 30-minute limit for Instagram (selected by default).
+      // Add a 4-hour daily limit for Instagram (selected by default).
       await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '30');
+      await tester.enterText(
+        find.byKey(const ValueKey('limit_hours_field')),
+        '4',
+      );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
       expect(find.text('Instagram'), findsOneWidget);
-      expect(find.textContaining('30 min/day'), findsOneWidget);
+      expect(find.textContaining('4h / day'), findsOneWidget);
 
-      // Edit the existing limit to 15 minutes + Focus-only.
+      // Lower the existing limit to 1 hour 30 minutes (applies immediately).
       await tester.tap(find.text('Instagram'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '15');
-      await tester.tap(find.byType(Switch));
+      await tester.enterText(
+        find.byKey(const ValueKey('limit_hours_field')),
+        '1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('limit_minutes_field')),
+        '30',
+      );
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('15 min/day • Focus-only'), findsOneWidget);
+      expect(find.textContaining('1h 30m / day'), findsOneWidget);
 
       // Delete the limit (M7: schedules removal for tomorrow).
       await tester.tap(find.byIcon(Icons.delete_outline));

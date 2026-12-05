@@ -9,13 +9,12 @@ import 'clock_mode_controller.dart';
 import 'pomodoro_providers.dart';
 import 'pomodoro_schedule.dart';
 
-/// Low-battery full-screen Clock mode (M5).
+/// Low-battery full-screen Flip Clock mode.
 ///
-/// - Pure black (`#000000`) background, dim text, no animations.
-/// - Updates only on minute boundaries via [clockMinuteStreamProvider].
-/// - Shifts layout slightly every few minutes to prevent OLED burn-in.
-/// - Keeps wake lock active via [wakeLockDriverProvider] while visible.
-/// - Leaves native Android blocking (`FocusBlockerService`) completely unaffected.
+/// - Pure black (`#000000`) background, dim split-flap digit cards, no animations.
+/// - Updates once per minute on minute boundaries via [clockMinuteStreamProvider].
+/// - Shifts layout slightly every 3 minutes to prevent OLED burn-in.
+/// - Distinct dim tint between Focus (indigo) and Break (teal) phases.
 class ClockScreen extends ConsumerStatefulWidget {
   const ClockScreen({super.key});
 
@@ -24,8 +23,10 @@ class ClockScreen extends ConsumerStatefulWidget {
 }
 
 class _ClockScreenState extends ConsumerState<ClockScreen> {
-  static const Color _primaryDimText = Color(0xFF9E9E9E);
-  static const Color _secondaryDimText = Color(0xFF5C5C5C);
+  static const Color _idleDimText = Color(0xFF9E9E9E);
+  static const Color _focusDimText = Color(0xFF9575CD);
+  static const Color _breakDimText = Color(0xFF4DB6AC);
+  static const Color _secondaryDimText = Color(0xFF616161);
   static const Duration _controlsVisibleDuration = Duration(seconds: 5);
 
   WakeLockDriver? _wakeLock;
@@ -106,13 +107,27 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
     final alignment = burnInAlignmentForTime(now);
     final wallClock = _formatWallClock(now);
 
-    String primaryText = wallClock;
-    String secondaryText = 'No active focus session';
+    var leftFlipDigits = now.hour.toString().padLeft(2, '0');
+    var rightFlipDigits = now.minute.toString().padLeft(2, '0');
+    var leftUnitLabel = 'HR';
+    var rightUnitLabel = 'MIN';
+    var primarySummary = wallClock;
+    var secondaryText = 'No active focus session';
+    var digitColor = _idleDimText;
 
     if (schedule != null && !schedule.isCompleted(nowMs)) {
       final current = schedule.currentWindow(nowMs) ?? schedule.windows.last;
+      final isBreak = current.phase != PomodoroPhaseType.focus;
+      digitColor = isBreak ? _breakDimText : _focusDimText;
+
       final remainingMs = (current.endMs - nowMs).clamp(0, current.durationMs);
-      primaryText = formatClockRemainingMinutes(remainingMs);
+      final totalRemainingMin = (remainingMs / 60000).ceil();
+      final remHours = totalRemainingMin ~/ 60;
+      final remMins = totalRemainingMin % 60;
+
+      leftFlipDigits = remHours.toString().padLeft(2, '0');
+      rightFlipDigits = remMins.toString().padLeft(2, '0');
+      primarySummary = formatClockRemainingMinutes(remainingMs);
       secondaryText =
           '${_phaseLabel(current.phase)} • ${schedule.subject} • $wallClock';
     }
@@ -130,14 +145,42 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        _FlipClockTile(
+                          digits: leftFlipDigits,
+                          unitLabel: leftUnitLabel,
+                          digitColor: digitColor,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            ':',
+                            style: TextStyle(
+                              fontSize: 48,
+                              fontWeight: FontWeight.w300,
+                              color: digitColor.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        ),
+                        _FlipClockTile(
+                          digits: rightFlipDigits,
+                          unitLabel: rightUnitLabel,
+                          digitColor: digitColor,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
                     Text(
-                      primaryText,
-                      style: Theme.of(context).textTheme.displayLarge?.copyWith(
-                        color: _primaryDimText,
-                        fontWeight: FontWeight.w300,
+                      primarySummary,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: digitColor,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     Text(
                       secondaryText,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -156,7 +199,7 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
                     child: OutlinedButton(
                       onPressed: _exitClockMode,
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: _primaryDimText,
+                        foregroundColor: _idleDimText,
                         side: const BorderSide(color: _secondaryDimText),
                       ),
                       child: const Text('Exit Clock Mode'),
@@ -166,6 +209,83 @@ class _ClockScreenState extends ConsumerState<ClockScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Low-power split-flap style card rendered statically on minute boundaries.
+class _FlipClockTile extends StatelessWidget {
+  const _FlipClockTile({
+    required this.digits,
+    required this.unitLabel,
+    required this.digitColor,
+  });
+
+  final String digits;
+  final String unitLabel;
+  final Color digitColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 118,
+      height: 132,
+      decoration: BoxDecoration(
+        color: const Color(0xFF121212),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF262626), width: 1.2),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Slight darker lower flap for split-card depth
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 65,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B0B0B),
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(13),
+                ),
+              ),
+            ),
+          ),
+          Text(
+            digits,
+            style: TextStyle(
+              fontSize: 64,
+              height: 1.0,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 2,
+              color: digitColor,
+            ),
+          ),
+          // Horizontal split-flap seam across the middle
+          Positioned(
+            left: 0,
+            right: 0,
+            child: Container(
+              height: 2.5,
+              color: Colors.black,
+            ),
+          ),
+          Positioned(
+            bottom: 6,
+            right: 10,
+            child: Text(
+              unitLabel,
+              style: const TextStyle(
+                fontSize: 10,
+                letterSpacing: 1.1,
+                color: Color(0xFF4A4A4A),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

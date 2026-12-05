@@ -77,7 +77,8 @@ class PomodoroSchedule {
   /// Builds a full schedule starting at [startedAtMs].
   ///
   /// Inserts a [longBreakMin] break (default 15 min) after every 4th cycle,
-  /// and a [breakMin] short break between other cycles (PRD section 4.3).
+  /// and a [breakMin] short break between other cycles — unless [skipBreak] is
+  /// `true` or [breakMin] is `0`, in which case breaks are skipped completely.
   factory PomodoroSchedule.build({
     required String sessionId,
     required String subject,
@@ -85,12 +86,14 @@ class PomodoroSchedule {
     int breakMin = 5,
     int longBreakMin = 15,
     int cycles = 4,
+    bool skipBreak = false,
     required int startedAtMs,
     List<String> blockedPackages = const <String>[],
   }) {
     final safeFocus = focusMin.clamp(1, 180);
-    final safeBreak = breakMin.clamp(1, 60);
-    final safeLongBreak = longBreakMin.clamp(1, 90);
+    final effectiveSkipBreak = skipBreak || breakMin <= 0;
+    final safeBreak = effectiveSkipBreak ? 0 : breakMin.clamp(1, 60);
+    final safeLongBreak = effectiveSkipBreak ? 0 : longBreakMin.clamp(1, 90);
     final safeCycles = cycles.clamp(1, 12);
 
     final windows = <PomodoroWindow>[];
@@ -108,7 +111,7 @@ class PomodoroSchedule {
       );
       cursor = focusEnd;
 
-      if (cycle < safeCycles) {
+      if (!effectiveSkipBreak && cycle < safeCycles) {
         final isLongBreak = cycle % 4 == 0;
         final breakDurationMin = isLongBreak ? safeLongBreak : safeBreak;
         final breakEnd = cursor + breakDurationMin * 60_000;

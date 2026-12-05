@@ -215,10 +215,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('3'), findsOneWidget);
-      expect(find.text('Physics: 25 min'), findsOneWidget);
+      expect(find.text('3 Day Focus Streak'), findsOneWidget);
+      expect(find.text('Physics: 25m'), findsOneWidget);
       expect(find.text('Instagram'), findsOneWidget);
-      expect(find.text('15 min / 30 min • 2 blocks'), findsOneWidget);
+      expect(find.text('15m used • 2 blocks'), findsOneWidget);
+      expect(find.text('15m left'), findsOneWidget);
+      expect(find.text('Limit: 30m'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       expect(find.text('Physics'), findsOneWidget);
     });

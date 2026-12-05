@@ -8,10 +8,15 @@ import '../../data/focus_session.dart';
 import 'pomodoro_providers.dart';
 import 'pomodoro_schedule.dart';
 
-/// Basic stock Material 3 Focus screen (M4).
+enum _ClockSetupStep { focus, breakTime }
+
+/// Standalone Focus / Pomodoro timer screen (independent of App Limits).
 ///
-/// Derives remaining time and progress from `now` vs the schedule's absolute
-/// timestamps rather than a ticking counter (PRD section 4.3).
+/// Features:
+/// - 2-step clock setup: set Focus minutes first, then set Break minutes on the
+///   same clock with a distinct color theme (Indigo for Focus vs Teal for Break).
+/// - "Skip break" checkbox to run uninterrupted focus without breaks.
+/// - Entry point to the full-screen low-battery Flip Clock (`/clock`).
 class FocusScreen extends ConsumerStatefulWidget {
   const FocusScreen({super.key});
 
@@ -20,17 +25,19 @@ class FocusScreen extends ConsumerStatefulWidget {
 }
 
 class _FocusScreenState extends ConsumerState<FocusScreen> {
+  static const Color _focusAccent = Color(0xFF5E35B1); // Deep Purple / Indigo
+  static const Color _breakAccent = Color(0xFF00897B); // Teal / Green
+
   final _subjectController = TextEditingController(text: 'Study');
-  final _focusController = TextEditingController(text: '25');
-  final _breakController = TextEditingController(text: '5');
-  final _cyclesController = TextEditingController(text: '4');
+  int _focusMinutes = 25;
+  int _breakMinutes = 5;
+  int _cycles = 4;
+  bool _skipBreak = false;
+  _ClockSetupStep _setupStep = _ClockSetupStep.focus;
 
   @override
   void dispose() {
     _subjectController.dispose();
-    _focusController.dispose();
-    _breakController.dispose();
-    _cyclesController.dispose();
     super.dispose();
   }
 
@@ -44,12 +51,22 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
   String _phaseLabel(PomodoroPhaseType phase) {
     switch (phase) {
       case PomodoroPhaseType.focus:
-        return 'Focus';
+        return 'Focus Session';
       case PomodoroPhaseType.shortBreak:
         return 'Short Break';
       case PomodoroPhaseType.longBreak:
         return 'Long Break';
     }
+  }
+
+  void _startPomodoro() {
+    ref.read(pomodoroProvider.notifier).startSession(
+      subject: _subjectController.text,
+      focusMin: _focusMinutes,
+      breakMin: _skipBreak ? 0 : _breakMinutes,
+      cycles: _skipBreak ? 1 : _cycles,
+      skipBreak: _skipBreak,
+    );
   }
 
   @override
@@ -63,18 +80,25 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
         actions: [
           TextButton.icon(
             onPressed: () => context.push('/clock'),
-            icon: const Icon(Icons.nightlight_round),
-            label: const Text('Clock mode'),
+            icon: const Icon(Icons.flip_camera_android_outlined),
+            label: const Text('Flip Clock'),
           ),
         ],
       ),
       body: schedule == null
-          ? _buildIdleBody(context, pomodoro.lastFinishedSession)
+          ? _buildSetupBody(context, pomodoro.lastFinishedSession)
           : _buildActiveBody(context, pomodoro, schedule),
     );
   }
 
-  Widget _buildIdleBody(BuildContext context, FocusSession? lastFinished) {
+  Widget _buildSetupBody(BuildContext context, FocusSession? lastFinished) {
+    final isBreakStep = !_skipBreak && _setupStep == _ClockSetupStep.breakTime;
+    final activeColor = isBreakStep ? _breakAccent : _focusAccent;
+    final displayedMinutes = isBreakStep ? _breakMinutes : _focusMinutes;
+    final presets = isBreakStep
+        ? const <int>[5, 10, 15, 20, 30]
+        : const <int>[15, 25, 45, 60, 90];
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -94,74 +118,252 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
         ],
-        TextField(
-          controller: _subjectController,
-          decoration: const InputDecoration(
-            labelText: 'Subject',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
+        // Step switcher showing Focus Clock vs Break Clock visually
         Row(
           children: [
             Expanded(
-              child: TextField(
-                controller: _focusController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Focus (min)',
-                  border: OutlineInputBorder(),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _focusAccent,
+                  backgroundColor: !isBreakStep
+                      ? _focusAccent.withValues(alpha: 0.14)
+                      : null,
+                  side: BorderSide(
+                    color: _focusAccent,
+                    width: !isBreakStep ? 2 : 1,
+                  ),
                 ),
+                onPressed: () =>
+                    setState(() => _setupStep = _ClockSetupStep.focus),
+                icon: const Icon(Icons.bolt),
+                label: Text('1. Focus (${_focusMinutes}m)'),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
-              child: TextField(
-                controller: _breakController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Break (min)',
-                  border: OutlineInputBorder(),
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _skipBreak ? Colors.grey : _breakAccent,
+                  backgroundColor: isBreakStep
+                      ? _breakAccent.withValues(alpha: 0.14)
+                      : null,
+                  side: BorderSide(
+                    color: _skipBreak ? Colors.grey : _breakAccent,
+                    width: isBreakStep ? 2 : 1,
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _cyclesController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Cycles',
-                  border: OutlineInputBorder(),
+                onPressed: _skipBreak
+                    ? null
+                    : () => setState(
+                        () => _setupStep = _ClockSetupStep.breakTime,
+                      ),
+                icon: const Icon(Icons.coffee_outlined),
+                label: Text(
+                  _skipBreak ? '2. Break (Skipped)' : '2. Break (${_breakMinutes}m)',
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: () {
-            final focusMin = int.tryParse(_focusController.text.trim()) ?? 25;
-            final breakMin = int.tryParse(_breakController.text.trim()) ?? 5;
-            final cycles = int.tryParse(_cyclesController.text.trim()) ?? 4;
-            ref
-                .read(pomodoroProvider.notifier)
-                .startSession(
-                  subject: _subjectController.text,
-                  focusMin: focusMin,
-                  breakMin: breakMin,
-                  cycles: cycles,
-                );
-          },
-          child: const Text('Start'),
+        const SizedBox(height: 16),
+        // Circular Clock Dial (changes color between Focus and Break!)
+        Center(
+          child: Container(
+            width: 220,
+            height: 220,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: activeColor.withValues(alpha: 0.10),
+              border: Border.all(color: activeColor, width: 6),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  isBreakStep ? Icons.coffee_outlined : Icons.timer_outlined,
+                  color: activeColor,
+                  size: 28,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  isBreakStep ? 'BREAK CLOCK' : 'FOCUS CLOCK',
+                  style: TextStyle(
+                    color: activeColor,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${displayedMinutes.toString().padLeft(2, '0')}:00',
+                  style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                    color: activeColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  isBreakStep
+                      ? 'How long for your break?'
+                      : 'How long before a break?',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 12),
+        // +/- minute adjustment row + quick preset chips
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton.outlined(
+              tooltip: '-5 min',
+              onPressed: () {
+                setState(() {
+                  if (isBreakStep) {
+                    _breakMinutes = (_breakMinutes - 5).clamp(1, 60);
+                  } else {
+                    _focusMinutes = (_focusMinutes - 5).clamp(5, 180);
+                  }
+                });
+              },
+              icon: const Text('-5'),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              tooltip: '-1 min',
+              onPressed: () {
+                setState(() {
+                  if (isBreakStep) {
+                    _breakMinutes = (_breakMinutes - 1).clamp(1, 60);
+                  } else {
+                    _focusMinutes = (_focusMinutes - 1).clamp(1, 180);
+                  }
+                });
+              },
+              icon: const Icon(Icons.remove),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              tooltip: '+1 min',
+              onPressed: () {
+                setState(() {
+                  if (isBreakStep) {
+                    _breakMinutes = (_breakMinutes + 1).clamp(1, 60);
+                  } else {
+                    _focusMinutes = (_focusMinutes + 1).clamp(1, 180);
+                  }
+                });
+              },
+              icon: const Icon(Icons.add),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              tooltip: '+5 min',
+              onPressed: () {
+                setState(() {
+                  if (isBreakStep) {
+                    _breakMinutes = (_breakMinutes + 5).clamp(1, 60);
+                  } else {
+                    _focusMinutes = (_focusMinutes + 5).clamp(5, 180);
+                  }
+                });
+              },
+              icon: const Text('+5'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            for (final preset in presets)
+              ChoiceChip(
+                label: Text('${preset}m'),
+                selected: displayedMinutes == preset,
+                selectedColor: activeColor.withValues(alpha: 0.22),
+                onSelected: (_) {
+                  setState(() {
+                    if (isBreakStep) {
+                      _breakMinutes = preset;
+                    } else {
+                      _focusMinutes = preset;
+                    }
+                  });
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Skip break completely'),
+          subtitle: const Text('Run focus session without a break timer'),
+          value: _skipBreak,
+          onChanged: (value) {
+            setState(() {
+              _skipBreak = value ?? false;
+              if (_skipBreak) {
+                _setupStep = _ClockSetupStep.focus;
+              }
+            });
+          },
+        ),
+        if (!_skipBreak) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Pomodoro cycles'),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 1, label: Text('1')),
+                  ButtonSegment(value: 2, label: Text('2')),
+                  ButtonSegment(value: 4, label: Text('4')),
+                ],
+                selected: {_cycles},
+                onSelectionChanged: (selection) {
+                  setState(() => _cycles = selection.first);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _subjectController,
+          decoration: const InputDecoration(
+            labelText: 'Session label / subject',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (!_skipBreak && !isBreakStep) ...[
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _breakAccent,
+              side: const BorderSide(color: _breakAccent),
+            ),
+            onPressed: () =>
+                setState(() => _setupStep = _ClockSetupStep.breakTime),
+            icon: const Icon(Icons.coffee_outlined),
+            label: const Text('Next: Set Break Time'),
+          ),
+          const SizedBox(height: 8),
+        ],
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: activeColor),
+          onPressed: _startPomodoro,
+          child: const Text('Start'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () => context.push('/clock'),
           icon: const Icon(Icons.nightlight_round),
-          label: const Text('Open Clock mode'),
+          label: const Text('Full-Screen Flip Clock'),
         ),
       ],
     );
@@ -185,6 +387,8 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
     }
 
     final current = schedule.currentWindow(nowMs) ?? schedule.windows.last;
+    final isBreak = current.phase != PomodoroPhaseType.focus;
+    final phaseColor = isBreak ? _breakAccent : _focusAccent;
     final remainingMs = (current.endMs - nowMs).clamp(0, current.durationMs);
     final progress = current.durationMs == 0
         ? 1.0
@@ -196,27 +400,57 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         Card(
+          color: phaseColor.withValues(alpha: 0.10),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(20),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  schedule.subject,
-                  style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isBreak ? Icons.coffee_outlined : Icons.bolt,
+                      color: phaseColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _phaseLabel(current.phase).toUpperCase(),
+                      style: TextStyle(
+                        color: phaseColor,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${_phaseLabel(current.phase)} • '
-                  'Cycle ${current.cycleIndex} of ${schedule.cycles}',
+                  schedule.cycles > 1
+                      ? '${schedule.subject} • Cycle ${current.cycleIndex} of ${schedule.cycles}'
+                      : schedule.subject,
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  _formatRemaining(remainingMs),
-                  style: Theme.of(context).textTheme.displayMedium,
+                const SizedBox(height: 20),
+                Container(
+                  width: 200,
+                  height: 200,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: phaseColor, width: 6),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _formatRemaining(remainingMs),
+                    style: Theme.of(context).textTheme.displayMedium?.copyWith(
+                      color: phaseColor,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                LinearProgressIndicator(value: progress),
+                const SizedBox(height: 20),
+                LinearProgressIndicator(
+                  value: progress,
+                  color: phaseColor,
+                ),
               ],
             ),
           ),
@@ -225,7 +459,7 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
         OutlinedButton.icon(
           onPressed: () => context.push('/clock'),
           icon: const Icon(Icons.nightlight_round),
-          label: const Text('Clock mode'),
+          label: const Text('Full-Screen Flip Clock'),
         ),
         const SizedBox(height: 8),
         if (pomodoro.quitRequestedAtMs == null)
