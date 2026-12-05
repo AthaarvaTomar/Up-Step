@@ -12,7 +12,20 @@
           "package_name": "com.athaarva.focusmeme"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "964538289237-8e1ie5gplln3qv06c22nji6n1ls8gei5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.athaarva.focusmeme",
+            "certificate_hash": "68c3ccdd9b62638970aafb4d81fc391bc957f5fb"
+          }
+        },
+        {
+          "client_id": "964538289237-i6b08lb6cqtjjmor95428ubon07u80iu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCk2JYfoo8C-VuFtXfB1G3jw1S8mmcnYjY"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "964538289237-i6b08lb6cqtjjmor95428ubon07u80iu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

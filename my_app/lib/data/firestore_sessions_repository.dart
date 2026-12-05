@@ -5,25 +5,34 @@ import 'sessions_repository.dart';
 
 /// Firestore implementation of [SessionsRepository] — owned by you ([ME]).
 ///
-/// Target collection path:
+/// Target collection path (PRD section 7):
 /// `users/{uid}/sessions/{id}`
+///
+/// Document fields (handled by [FocusSession.toMap] and [FocusSession.fromMap]):
+/// `{ subject, focusMin, breakMin, cycles, startedAt, status, focusMinutesDone }`
 class FirestoreSessionsRepository implements SessionsRepository {
   FirestoreSessionsRepository(this.firestore);
 
   final FirebaseFirestore firestore;
 
+  CollectionReference<Map<String, dynamic>> _sessionsCollection(String uid) {
+    return firestore.collection('users').doc(uid).collection('sessions');
+  }
+
   @override
   Stream<List<FocusSession>> watchSessions(String uid) {
-    throw UnimplementedError(
-      'TODO [ME]: stream users/$uid/sessions ordered by startedAt descending '
-      'and map each doc with FocusSession.fromMap(doc.id, doc.data())',
-    );
+    return _sessionsCollection(uid)
+        .orderBy('startedAt', descending: true)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => FocusSession.fromMap(doc.id, doc.data()))
+              .toList(),
+        );
   }
 
   @override
   Future<void> saveSession(String uid, FocusSession session) {
-    throw UnimplementedError(
-      'TODO [ME]: write session.toMap() to users/$uid/sessions/${session.id}',
-    );
+    return _sessionsCollection(uid).doc(session.id).set(session.toMap());
   }
 }
