@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -23,6 +24,12 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isBlockingOff = ref.watch(isBlockingOffProvider);
+    final permStatus = ref.watch(permissionStatusProvider).value;
+    final isUsageAccessOff =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        permStatus != null &&
+        !permStatus.usageAccessGranted;
     final stats = ref.watch(dailyStatsProvider);
     final usageAsync = ref.watch(nativeUsageStatsProvider);
     final limitsByPackage = ref.watch(limitsByPackageProvider);
@@ -116,6 +123,23 @@ class HomeScreen extends ConsumerWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
+                if (isUsageAccessOff) ...[
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.bar_chart_outlined),
+                      title: const Text('Usage Access is off'),
+                      subtitle: const Text(
+                        'Enable Usage Access so FocusMeme can read today\'s app screen time.',
+                      ),
+                      trailing: FilledButton(
+                        onPressed: () =>
+                            ref.read(blockerChannelProvider).openUsageAccess(),
+                        child: const Text('Enable'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 if (trackedPackages.isEmpty)
                   const Text('No app usage or limits recorded today.')
                 else

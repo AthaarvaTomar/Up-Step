@@ -67,6 +67,8 @@ class LimitsScreen extends ConsumerWidget {
     });
 
     final limitsAsync = ref.watch(limitsStreamProvider);
+    final localLimits =
+        ref.watch(localLimitsStreamProvider).value ?? const <AppLimit>[];
     final installedApps =
         ref.watch(installedAppsProvider).value ?? const <InstalledApp>[];
     final actionsState = ref.watch(limitsActionsProvider);
@@ -75,77 +77,82 @@ class LimitsScreen extends ConsumerWidget {
       for (final app in installedApps) app.packageName: app.name,
     };
 
+    final effectiveLimits = limitsAsync.hasValue
+        ? (limitsAsync.value!.isNotEmpty ? limitsAsync.value! : localLimits)
+        : localLimits;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Limits')),
-      body: limitsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Could not load limits: $error'),
-                const SizedBox(height: 12),
-                FilledButton(
+      body: Column(
+        children: [
+          if (limitsAsync.hasError)
+            MaterialBanner(
+              leading: const Icon(Icons.cloud_off_outlined),
+              content: Text('Cloud sync unavailable: ${limitsAsync.error}'),
+              actions: [
+                TextButton(
                   onPressed: () => ref.invalidate(limitsStreamProvider),
                   child: const Text('Retry'),
                 ),
               ],
             ),
+          Expanded(
+            child: limitsAsync.isLoading && effectiveLimits.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : effectiveLimits.isEmpty
+                ? const Center(
+                    child: Text('No app limits yet. Tap + to add one.'),
+                  )
+                : Builder(
+                    builder: (context) {
+                      final existingPackages = effectiveLimits
+                          .map((l) => l.packageName)
+                          .toSet();
+                      return ListView.builder(
+                        itemCount: effectiveLimits.length,
+                        itemBuilder: (context, index) {
+                          final limit = effectiveLimits[index];
+                          final title =
+                              appNames[limit.packageName] ?? limit.packageName;
+
+                          return ListTile(
+                            title: Text(title),
+                            subtitle: Text(_formatSubtitle(limit)),
+                            isThreeLine: true,
+                            onTap: actionsState.isLoading
+                                ? null
+                                : () => _openEditor(
+                                    context,
+                                    ref,
+                                    existing: limit,
+                                    installedApps: installedApps,
+                                    existingPackages: existingPackages,
+                                  ),
+                            trailing: IconButton(
+                              tooltip: 'Delete limit',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: actionsState.isLoading
+                                  ? null
+                                  : () => ref
+                                        .read(limitsActionsProvider.notifier)
+                                        .deleteLimit(limit.packageName),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
           ),
-        ),
-        data: (limits) {
-          if (limits.isEmpty) {
-            return const Center(
-              child: Text('No app limits yet. Tap + to add one.'),
-            );
-          }
-
-          final existingPackages = limits.map((l) => l.packageName).toSet();
-
-          return ListView.builder(
-            itemCount: limits.length,
-            itemBuilder: (context, index) {
-              final limit = limits[index];
-              final title = appNames[limit.packageName] ?? limit.packageName;
-
-              return ListTile(
-                title: Text(title),
-                subtitle: Text(_formatSubtitle(limit)),
-                isThreeLine: true,
-                onTap: actionsState.isLoading
-                    ? null
-                    : () => _openEditor(
-                        context,
-                        ref,
-                        existing: limit,
-                        installedApps: installedApps,
-                        existingPackages: existingPackages,
-                      ),
-                trailing: IconButton(
-                  tooltip: 'Delete limit',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: actionsState.isLoading
-                      ? null
-                      : () => ref
-                            .read(limitsActionsProvider.notifier)
-                            .deleteLimit(limit.packageName),
-                ),
-              );
-            },
-          );
-        },
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Add limit',
         onPressed: actionsState.isLoading
             ? null
             : () {
-                final existingPackages =
-                    (limitsAsync.value ?? const <AppLimit>[])
-                        .map((l) => l.packageName)
-                        .toSet();
+                final existingPackages = effectiveLimits
+                    .map((l) => l.packageName)
+                    .toSet();
                 _openEditor(
                   context,
                   ref,

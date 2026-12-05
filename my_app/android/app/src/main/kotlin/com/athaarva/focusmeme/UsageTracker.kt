@@ -105,11 +105,12 @@ class UsageTracker(
 
         if (!hasUsageAccess()) {
             // Without Usage Access, accumulate from live accessibility session timestamps.
+            // Do NOT advance lastQueryEndMs so once Usage Access is granted later today,
+            // UsageStatsManager will still backfill usage from startOfDay.
             val pkg = activePkg
             if (pkg != null && activeStartMs > 0L && nowMs > activeStartMs) {
                 usageByPkg[pkg] = (usageByPkg[pkg] ?: 0L) + (nowMs - activeStartMs)
                 activeStartMs = nowMs
-                lastQueryEndMs = nowMs
                 persistLocked()
             }
             return

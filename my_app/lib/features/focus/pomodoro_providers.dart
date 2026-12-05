@@ -221,7 +221,10 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     );
 
     try {
-      final uid = await ref.read(authUidProvider.future);
+      String uid = 'local';
+      try {
+        uid = await ref.read(authUidProvider.future);
+      } catch (_) {}
       await ref.read(sessionsRepositoryProvider).saveSession(uid, session);
     } catch (_) {
       // Local-first: native schedule is already cleared even if Firestore fails.

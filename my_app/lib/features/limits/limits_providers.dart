@@ -11,14 +11,12 @@ import '../../native/installed_app.dart';
 import 'limit_rules.dart';
 import 'limits_stream_provider.dart';
 
-import 'package:firebase_core/firebase_core.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../data/firestore_limits_repository.dart';
 
 final limitsRepositoryProvider = Provider<LimitsRepository>((ref) {
-  final stub = StubLimitsRepository();
-  ref.onDispose(stub.dispose);
-  return stub;
+  return FirestoreLimitsRepository(FirebaseFirestore.instance);
 });
 
 final blockerChannelProvider = Provider<BlockerChannel>((ref) {
@@ -31,13 +29,28 @@ final blockerSyncServiceProvider = Provider<BlockerSyncService>((ref) {
   return service;
 });
 
+/// Streams the local-first mirror of limits held in [blockerSyncServiceProvider].
+final localLimitsStreamProvider = StreamProvider<List<AppLimit>>((ref) {
+  return ref.watch(blockerSyncServiceProvider).watchLocalLimits();
+});
+
 /// Keeps native Android storage synced whenever [limitsStreamProvider] emits
-/// remote Firestore updates (e.g. changes made in the Firebase Console).
+/// remote Firestore updates (e.g. changes made in the Firebase Console), and
+/// resolves any limits whose `pendingFrom` date has arrived.
 final limitsNativeSyncProvider = Provider<void>((ref) {
   ref.listen<AsyncValue<List<AppLimit>>>(limitsStreamProvider, (_, next) {
     final limits = next.value;
     if (limits != null) {
       ref.read(blockerSyncServiceProvider).syncLimitsFromStream(limits);
+      final now = DateTime.now();
+      final hasDuePending = limits.any(
+        (l) => resolvePendingLimitForDate(l, now: now) != l,
+      );
+      if (hasDuePending) {
+        unawaited(
+          ref.read(limitsActionsProvider.notifier).applyDuePendingLimits(limits),
+        );
+      }
     }
   }, fireImmediately: true);
 });
@@ -50,9 +63,14 @@ final installedAppsProvider = FutureProvider<List<InstalledApp>>((ref) {
   return ref.watch(blockerChannelProvider).getInstalledApps();
 });
 
-/// Maps `packageName -> AppLimit` from [limitsStreamProvider] for fast lookups.
+/// Maps `packageName -> AppLimit` from [limitsStreamProvider] (falling back to
+/// local-first [localLimitsStreamProvider] if Firestore is offline/failing).
 final limitsByPackageProvider = Provider<Map<String, AppLimit>>((ref) {
-  final limits = ref.watch(limitsStreamProvider).value ?? const <AppLimit>[];
+  final remote = ref.watch(limitsStreamProvider).value;
+  final local = ref.watch(localLimitsStreamProvider).value;
+  final limits = (remote != null && remote.isNotEmpty)
+      ? remote
+      : (local ?? remote ?? const <AppLimit>[]);
   return <String, AppLimit>{
     for (final limit in limits) limit.packageName: limit,
   };

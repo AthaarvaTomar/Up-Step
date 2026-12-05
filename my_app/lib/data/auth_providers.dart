@@ -22,11 +22,18 @@ final authUserProvider = StreamProvider<User?>((ref) {
 final authUidProvider = FutureProvider<String>((ref) async {
   final auth = ref.watch(firebaseAuthProvider);
 
-  // Wait for Firebase Auth to emit the locally restored user (if any) before
-  // creating a new anonymous account, avoiding duplicate UIDs on offline launch.
-  final existingUser = await ref.watch(authUserProvider.future);
-  if (existingUser != null) {
-    return existingUser.uid;
+  // Check currentUser first, then wait for the initial authStateChanges()
+  // emission before creating a new anonymous account. Avoid `ref.watch` on
+  // authUserProvider here so signInAnonymously() does not self-invalidate this
+  // FutureProvider mid-flight.
+  final current = auth.currentUser;
+  if (current != null) {
+    return current.uid;
+  }
+
+  final restored = await auth.authStateChanges().first;
+  if (restored != null) {
+    return restored.uid;
   }
 
   final credential = await auth.signInAnonymously();

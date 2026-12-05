@@ -58,7 +58,16 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
     final schedule = pomodoro.activeSchedule;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Focus')),
+      appBar: AppBar(
+        title: const Text('Focus'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => context.push('/clock'),
+            icon: const Icon(Icons.nightlight_round),
+            label: const Text('Clock mode'),
+          ),
+        ],
+      ),
       body: schedule == null
           ? _buildIdleBody(context, pomodoro.lastFinishedSession)
           : _buildActiveBody(context, pomodoro, schedule),
@@ -147,6 +156,12 @@ class _FocusScreenState extends ConsumerState<FocusScreen> {
                 );
           },
           child: const Text('Start'),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/clock'),
+          icon: const Icon(Icons.nightlight_round),
+          label: const Text('Open Clock mode'),
         ),
       ],
     );
