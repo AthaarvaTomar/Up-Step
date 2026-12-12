@@ -22,6 +22,8 @@ class BlockerSyncService {
   final Duration debounceDuration;
 
   final Map<String, AppLimit> _limitsByPackage = <String, AppLimit>{};
+  final StreamController<List<AppLimit>> _limitsController =
+      StreamController<List<AppLimit>>.broadcast();
   BlockerSettings _settings = const BlockerSettings();
   Map<String, dynamic>? _strictSchedule;
   bool _hasScheduleUpdate = false;
@@ -40,15 +42,29 @@ class BlockerSyncService {
     return List<AppLimit>.unmodifiable(items);
   }
 
+  /// Broadcasts [currentLimits] whenever local or remote limits change.
+  Stream<List<AppLimit>> watchLocalLimits() async* {
+    yield currentLimits;
+    yield* _limitsController.stream;
+  }
+
+  void _emitLocalLimits() {
+    if (!_limitsController.isClosed) {
+      _limitsController.add(currentLimits);
+    }
+  }
+
   /// Updates or inserts a single limit locally and schedules a debounced sync.
   void applyLocalLimit(AppLimit limit) {
     _limitsByPackage[limit.packageName] = limit;
+    _emitLocalLimits();
     _scheduleSync();
   }
 
   /// Removes a single limit locally and schedules a debounced sync.
   void removeLocalLimit(String packageName) {
     _limitsByPackage.remove(packageName);
+    _emitLocalLimits();
     _scheduleSync();
   }
 
@@ -65,6 +81,7 @@ class BlockerSyncService {
     _limitsByPackage
       ..clear()
       ..addAll(incoming);
+    _emitLocalLimits();
     _scheduleSync();
   }
 
@@ -117,5 +134,6 @@ class BlockerSyncService {
     _disposed = true;
     _debounceTimer?.cancel();
     _debounceTimer = null;
+    _limitsController.close();
   }
 }

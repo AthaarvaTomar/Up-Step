@@ -2,23 +2,22 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/app_limit.dart';
 import '../../data/auth_providers.dart';
 import '../../data/focus_session.dart';
 import '../../data/sessions_repository.dart';
+import '../../data/supabase_sessions_repository.dart';
 import '../limits/limits_providers.dart';
-import '../limits/limits_stream_provider.dart';
 import 'pomodoro_schedule.dart';
 
 /// Provides the active [SessionsRepository] implementation.
-///
-/// Currently returns [StubSessionsRepository] until you implement
-/// `FirestoreSessionsRepository` in M4.
-/// TODO [ME]: Swap to `return FirestoreSessionsRepository(FirebaseFirestore.instance);`
 final sessionsRepositoryProvider = Provider<SessionsRepository>((ref) {
-  final stub = StubSessionsRepository();
-  ref.onDispose(stub.dispose);
-  return stub;
+  final client = ref.watch(supabaseClientProvider);
+  if (client == null) {
+    final stub = StubSessionsRepository();
+    ref.onDispose(stub.dispose);
+    return stub;
+  }
+  return SupabaseSessionsRepository(client);
 });
 
 /// Emits the current epoch time (ms) every second while watched.
@@ -118,31 +117,31 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     }
   }
 
-  /// Starts a new Pomodoro session and pushes its schedule to native storage.
+  /// Starts a new Pomodoro session independently of App Limits.
+  ///
+  /// Persists the schedule timestamps in native storage so the timer survives
+  /// app kills, with an empty `blockedPackages` list so Pomodoro never blocks apps.
   Future<void> startSession({
     required String subject,
     int focusMin = 25,
     int breakMin = 5,
     int cycles = 4,
     int longBreakMin = 15,
+    bool skipBreak = false,
     int? nowMsOverride,
   }) async {
     final nowMs = nowMsOverride ?? DateTime.now().millisecondsSinceEpoch;
-    final limits = ref.read(limitsStreamProvider).value ?? const <AppLimit>[];
-    final blockedPackages = limits
-        .where((limit) => limit.focusOnly || limit.limitMinutes > 0)
-        .map((limit) => limit.packageName)
-        .toList(growable: false);
 
     final schedule = PomodoroSchedule.build(
       sessionId: 'session_$nowMs',
       subject: subject.trim().isEmpty ? 'Study' : subject.trim(),
       focusMin: focusMin,
-      breakMin: breakMin,
-      longBreakMin: longBreakMin,
+      breakMin: skipBreak ? 0 : breakMin,
+      longBreakMin: skipBreak ? 0 : longBreakMin,
       cycles: cycles,
+      skipBreak: skipBreak,
       startedAtMs: nowMs,
-      blockedPackages: blockedPackages,
+      blockedPackages: const <String>[],
     );
 
     final syncService = ref.read(blockerSyncServiceProvider)
@@ -221,7 +220,10 @@ class PomodoroNotifier extends Notifier<PomodoroState> {
     );
 
     try {
-      final uid = await ref.read(authUidProvider.future);
+      String uid = 'local';
+      try {
+        uid = await ref.read(authUidProvider.future);
+      } catch (_) {}
       await ref.read(sessionsRepositoryProvider).saveSession(uid, session);
     } catch (_) {
       // Local-first: native schedule is already cleared even if Firestore fails.

@@ -137,7 +137,7 @@ void main() {
       expect(channel.syncedPayloads.last.includeStrictSchedule, isTrue);
       expect(
         channel.syncedPayloads.last.strictSchedule?['blockedPackages'],
-        ['com.instagram.android'],
+        isEmpty,
       );
 
       // Request quit 5 minutes into focus, then try confirming after only 5 s.
@@ -217,12 +217,43 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Start'), findsOneWidget);
+      expect(find.text('FOCUS CLOCK'), findsOneWidget);
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next: Set Break Time'));
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView), const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(find.text('BREAK CLOCK'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
+      await tester.drag(find.byType(ListView), const Offset(0, -250));
+      await tester.pumpAndSettle();
       expect(find.text('Quit'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    });
+
+    test('skipBreak omits all break windows', () {
+      final schedule = PomodoroSchedule.build(
+        sessionId: 'skip_1',
+        subject: 'Coding',
+        focusMin: 45,
+        breakMin: 10,
+        cycles: 2,
+        skipBreak: true,
+        startedAtMs: 1000,
+      );
+
+      expect(
+        schedule.windows.every((w) => w.phase == PomodoroPhaseType.focus),
+        isTrue,
+      );
+      expect(schedule.windows.length, 2);
     });
   });
 }

@@ -34,12 +34,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // Starts on the Home branch.
-    expect(find.text('Focus minutes today'), findsOneWidget);
+    expect(find.text('App daily limits'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
 
     await tester.tap(find.text('Focus'));
     await tester.pumpAndSettle();
-    expect(find.text('Start'), findsOneWidget);
+    expect(find.text('FOCUS CLOCK'), findsOneWidget);
 
     await tester.tap(find.text('Limits'));
     await tester.pumpAndSettle();
@@ -51,6 +51,6 @@ void main() {
 
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('Focus minutes today'), findsOneWidget);
+    expect(find.text('App daily limits'), findsOneWidget);
   });
 }

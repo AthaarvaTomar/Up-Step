@@ -432,7 +432,7 @@ class FocusBlockerService : AccessibilityService() {
                 @Suppress("DEPRECATION")
                 packageManager.getApplicationInfo(pkg, 0)
             }
-            packageManager.getApplicationLabel(appInfo)?.toString()?.trim()?.ifEmpty { pkg } ?: pkg
+            packageManager.getApplicationLabel(appInfo).toString().trim().ifEmpty { pkg }
         } catch (_: Exception) {
             pkg
         }

@@ -77,28 +77,6 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(),
           ListTile(
-            leading: const Icon(Icons.account_circle_outlined),
-            title: Text(
-              isLinked ? 'Google account linked' : 'Link Google account',
-            ),
-            subtitle: Text(
-              isLinked
-                  ? (user.email ?? 'Backup active across reinstalls')
-                  : 'Save your limits and stats across reinstalls',
-            ),
-            trailing: isLinked
-                ? const Icon(Icons.check_circle)
-                : FilledButton(
-                    onPressed: linkState.isLoading
-                        ? null
-                        : () => ref
-                              .read(googleLinkProvider.notifier)
-                              .linkWithGoogle(),
-                    child: Text(linkState.isLoading ? 'Linking...' : 'Link'),
-                  ),
-          ),
-          const Divider(),
-          ListTile(
             leading: const Icon(Icons.storage_outlined),
             title: const Text('Meme cache'),
             subtitle: Text(

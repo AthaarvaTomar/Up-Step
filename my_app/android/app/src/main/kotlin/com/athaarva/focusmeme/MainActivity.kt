@@ -106,8 +106,12 @@ class MainActivity : FlutterActivity() {
             try {
                 val nowMs = System.currentTimeMillis()
                 val dayKey = store.todayKey(nowMs)
-                val perAppUsageMs = FocusBlockerService.getLiveUsageSnapshot(nowMs)
+                val ownPkg = applicationContext.packageName
+                val rawUsage = FocusBlockerService.getLiveUsageSnapshot(nowMs)
                     ?: usageTracker.getTodayUsageSnapshot(nowMs)
+                val perAppUsageMs = rawUsage.filterKeys { pkg ->
+                    pkg != ownPkg && pkg != "com.android.systemui" && pkg != "android"
+                }
                 val perAppAttempts = store.getAttemptsMap(nowMs)
 
                 val payload = mapOf<String, Any>(

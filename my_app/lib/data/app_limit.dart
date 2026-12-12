@@ -1,7 +1,7 @@
 /// Per-app daily limit and focus-blocking configuration.
 ///
-/// Matches PRD section 7:
-/// `users/{uid}/limits/{pkg}: { limitMinutes, focusOnly, pendingMinutes?, pendingRemove?, pendingFrom? }`
+/// Stored remotely in Supabase `public.limits` (`(user_id, package_name)` PK)
+/// and mirrored locally to native Android storage via MethodChannel `sync`.
 class AppLimit {
   const AppLimit({
     required this.packageName,
@@ -12,7 +12,7 @@ class AppLimit {
     this.pendingFrom,
   });
 
-  /// Android package name (used as the Firestore document ID `{pkg}`).
+  /// Android package name (e.g. `com.instagram.android`).
   final String packageName;
 
   /// Daily usage cap in minutes. `0` means no daily minute cap (focus-only app).
@@ -30,7 +30,7 @@ class AppLimit {
   /// Local date (`yyyy-MM-dd`) when a pending raise or removal takes effect (M7).
   final String? pendingFrom;
 
-  /// Serializes document fields for Firestore (`packageName` is the doc ID).
+  /// Serializes fields into a camelCase map (used by native MethodChannel and tests).
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'limitMinutes': limitMinutes,
@@ -41,7 +41,7 @@ class AppLimit {
     };
   }
 
-  /// Creates an [AppLimit] from a Firestore document ID and field map.
+  /// Creates an [AppLimit] from a package name and camelCase field map.
   factory AppLimit.fromMap(String packageName, Map<String, dynamic> map) {
     return AppLimit(
       packageName: packageName,
@@ -50,6 +50,31 @@ class AppLimit {
       pendingMinutes: (map['pendingMinutes'] as num?)?.toInt(),
       pendingRemove: map['pendingRemove'] as bool?,
       pendingFrom: map['pendingFrom'] as String?,
+    );
+  }
+
+  /// Serializes this limit as a Supabase `public.limits` Postgres row.
+  Map<String, dynamic> toRow(String userId) {
+    return <String, dynamic>{
+      'user_id': userId,
+      'package_name': packageName,
+      'limit_minutes': limitMinutes,
+      'focus_only': focusOnly,
+      'pending_minutes': pendingMinutes,
+      'pending_remove': pendingRemove,
+      'pending_from': pendingFrom,
+    };
+  }
+
+  /// Creates an [AppLimit] from a Supabase `public.limits` Postgres row.
+  factory AppLimit.fromRow(Map<String, dynamic> row) {
+    return AppLimit(
+      packageName: (row['package_name'] as String?) ?? '',
+      limitMinutes: (row['limit_minutes'] as num?)?.toInt() ?? 0,
+      focusOnly: (row['focus_only'] as bool?) ?? false,
+      pendingMinutes: (row['pending_minutes'] as num?)?.toInt(),
+      pendingRemove: row['pending_remove'] as bool?,
+      pendingFrom: row['pending_from'] as String?,
     );
   }
 

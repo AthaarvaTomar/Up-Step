@@ -31,6 +31,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Deep link callback for Supabase OAuth account linking (anonymous -> Google). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="io.supabase.focusmeme"
+                    android:host="login-callback" />
+            </intent-filter>
         </activity>
 
         <!-- Native AccessibilityService that enforces app limits and Pomodoro blocking locally. -->

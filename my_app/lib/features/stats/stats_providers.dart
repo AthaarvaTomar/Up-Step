@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/auth_providers.dart';
@@ -9,13 +10,23 @@ import '../limits/limits_providers.dart';
 
 /// Streams all saved Pomodoro sessions for the signed-in user (newest first).
 final sessionsStreamProvider = StreamProvider<List<FocusSession>>((ref) async* {
-  final uid = await ref.watch(authUidProvider.future);
   final repo = ref.watch(sessionsRepositoryProvider);
+  var uid = 'local';
+  try {
+    uid = await ref.watch(authUidProvider.future);
+  } catch (_) {
+    // Fall back to local uid if Firebase Auth is offline/unavailable.
+  }
   yield* repo.watchSessions(uid);
 });
 
-/// Pulls today's per-app usage and block attempt counts from native Android.
+/// Pulls today's per-app usage and block attempt counts from native Android,
+/// refreshing automatically whenever the app resumes.
 final nativeUsageStatsProvider = FutureProvider<NativeUsageStats>((ref) {
+  final listener = AppLifecycleListener(
+    onResume: () => ref.invalidateSelf(),
+  );
+  ref.onDispose(listener.dispose);
   return ref.watch(blockerChannelProvider).getUsageStats();
 });
 

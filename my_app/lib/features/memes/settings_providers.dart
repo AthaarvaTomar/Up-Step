@@ -1,27 +1,27 @@
 import 'dart:async';
 
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/auth_providers.dart';
 import '../../data/meme_manifest_repository.dart';
 import '../../features/limits/limits_providers.dart';
 import '../../native/blocker_models.dart';
 import 'meme_sync_service.dart';
 
-/// Provides the active [MemeManifestRepository].
-///
-/// Defaults to [StubMemeManifestRepository] until M6 Firestore manifest read
-/// is implemented in [FirestoreMemeManifestRepository].
-/// TODO [ME]: Once you implement `FirestoreMemeManifestRepository`, swap to:
-/// `return FirestoreMemeManifestRepository(FirebaseFirestore.instance);`
+/// Provides the active [MemeManifestRepository] backed by Supabase Postgres.
 final memeManifestRepositoryProvider = Provider<MemeManifestRepository>((ref) {
-  return StubMemeManifestRepository();
+  final client = ref.watch(supabaseClientProvider);
+  if (client == null) {
+    return StubMemeManifestRepository();
+  }
+  return SupabaseMemeManifestRepository(client);
 });
 
-/// Provides the Firebase Storage downloader for meme files.
+/// Provides the Supabase Storage downloader for meme files.
 final memeFileDownloaderProvider = Provider<MemeFileDownloader>((ref) {
-  return FirebaseStorageMemeDownloader(FirebaseStorage.instance);
+  final client = ref.watch(supabaseClientProvider);
+  return SupabaseStorageMemeDownloader(client: client);
 });
 
 /// Provides [MemeSyncService] for downloading and pruning sectioned memes.
