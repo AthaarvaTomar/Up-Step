@@ -90,6 +90,7 @@ class MemeSyncResult {
     this.skippedExistingCount = 0,
     this.cacheSizeBytes = 0,
     this.hitCacheCap = false,
+    this.sectionFileCounts = const <String, int>{},
     this.error,
   });
 
@@ -100,6 +101,7 @@ class MemeSyncResult {
   final int skippedExistingCount;
   final int cacheSizeBytes;
   final bool hitCacheCap;
+  final Map<String, int> sectionFileCounts;
   final Object? error;
 }
 
@@ -148,6 +150,28 @@ class MemeSyncService {
       }
     }
     return total;
+  }
+
+  /// Counts cached meme files per section inside `memes/<section>/`.
+  Future<Map<String, int>> computeSectionFileCounts() async {
+    final root = await memesRootDirectory();
+    if (!await root.exists()) return const <String, int>{};
+
+    final counts = <String, int>{};
+    await for (final entity in root.list(followLinks: false)) {
+      if (entity is! Directory) continue;
+      final sectionName = entity.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .last;
+      var fileCount = 0;
+      await for (final child in entity.list(followLinks: false)) {
+        if (child is File && !child.path.endsWith('.tmp')) {
+          fileCount++;
+        }
+      }
+      counts[sectionName] = fileCount;
+    }
+    return Map<String, int>.unmodifiable(counts);
   }
 
   /// Reads the last synced local manifest version, or `0` if none is saved.
@@ -204,10 +228,12 @@ class MemeSyncService {
       var downloadedCount = 0;
       var skippedExistingCount = 0;
       var hitCacheCap = false;
+      final sectionCounts = <String, int>{};
 
       for (final entry in manifest.sections.entries) {
         final section = entry.key;
         final items = entry.value;
+        var cachedInSection = 0;
         final sectionDir = Directory(
           '${root.path}${Platform.pathSeparator}$section',
         );
@@ -220,6 +246,7 @@ class MemeSyncService {
 
           if (await _isAlreadyCached(targetFile, item)) {
             skippedExistingCount++;
+            cachedInSection++;
             continue;
           }
 
@@ -230,12 +257,15 @@ class MemeSyncService {
           }
 
           await downloader.download(item.storagePathFor(section), targetFile);
-          final actualBytes = await targetFile.exists()
-              ? await targetFile.length()
-              : 0;
+          final exists = await targetFile.exists();
+          final actualBytes = exists ? await targetFile.length() : 0;
+          if (exists) {
+            cachedInSection++;
+          }
           currentBytes += actualBytes;
           downloadedCount++;
         }
+        sectionCounts[section] = cachedInSection;
       }
 
       await _writeLocalManifest(root, manifest);
@@ -255,6 +285,7 @@ class MemeSyncService {
         skippedExistingCount: skippedExistingCount,
         cacheSizeBytes: finalSize,
         hitCacheCap: hitCacheCap,
+        sectionFileCounts: Map<String, int>.unmodifiable(sectionCounts),
       );
     } catch (error) {
       return MemeSyncResult(

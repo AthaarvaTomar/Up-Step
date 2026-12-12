@@ -40,6 +40,7 @@ class SettingsState {
     this.cacheSizeBytes = 0,
     this.isSyncing = false,
     this.lastSyncMessage,
+    this.sectionFileCounts = const <String, int>{},
   });
 
   final bool wifiOnlySync;
@@ -47,6 +48,7 @@ class SettingsState {
   final int cacheSizeBytes;
   final bool isSyncing;
   final String? lastSyncMessage;
+  final Map<String, int> sectionFileCounts;
 
   SettingsState copyWith({
     bool? wifiOnlySync,
@@ -55,6 +57,7 @@ class SettingsState {
     bool? isSyncing,
     String? lastSyncMessage,
     bool clearMessage = false,
+    Map<String, int>? sectionFileCounts,
   }) {
     return SettingsState(
       wifiOnlySync: wifiOnlySync ?? this.wifiOnlySync,
@@ -64,6 +67,7 @@ class SettingsState {
       lastSyncMessage: clearMessage
           ? null
           : (lastSyncMessage ?? this.lastSyncMessage),
+      sectionFileCounts: sectionFileCounts ?? this.sectionFileCounts,
     );
   }
 }
@@ -138,6 +142,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
       isSyncing: false,
       cacheSizeBytes: result.cacheSizeBytes,
       lastSyncMessage: _describeSyncResult(result),
+      sectionFileCounts: result.sectionFileCounts,
     );
   }
 
