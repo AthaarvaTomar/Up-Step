@@ -1,18 +1,23 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/auth_providers.dart';
-import '../../data/firestore_sessions_repository.dart';
 import '../../data/focus_session.dart';
 import '../../data/sessions_repository.dart';
+import '../../data/supabase_sessions_repository.dart';
 import '../limits/limits_providers.dart';
 import 'pomodoro_schedule.dart';
 
 /// Provides the active [SessionsRepository] implementation.
 final sessionsRepositoryProvider = Provider<SessionsRepository>((ref) {
-  return FirestoreSessionsRepository(FirebaseFirestore.instance);
+  final client = ref.watch(supabaseClientProvider);
+  if (client == null) {
+    final stub = StubSessionsRepository();
+    ref.onDispose(stub.dispose);
+    return stub;
+  }
+  return SupabaseSessionsRepository(client);
 });
 
 /// Emits the current epoch time (ms) every second while watched.

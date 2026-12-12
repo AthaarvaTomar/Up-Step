@@ -1,15 +1,14 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'meme_manifest.dart';
 
-/// Contract for reading the remote meme manifest (`memes/manifest`).
+/// Contract for reading the remote meme manifest (`public.meme_manifest`).
 abstract interface class MemeManifestRepository {
-  /// Fetches the current [MemeManifest], or `null` if no manifest doc exists.
+  /// Fetches the current [MemeManifest], or `null` if no manifest row exists.
   Future<MemeManifest?> fetchManifest();
 }
 
-/// In-memory [MemeManifestRepository] stub used until Firestore manifest read
-/// is implemented by you in M6 (and useful in unit tests).
+/// In-memory [MemeManifestRepository] stub used in unit and widget tests.
 class StubMemeManifestRepository implements MemeManifestRepository {
   StubMemeManifestRepository({this.manifest});
 
@@ -19,23 +18,27 @@ class StubMemeManifestRepository implements MemeManifestRepository {
   Future<MemeManifest?> fetchManifest() async => manifest;
 }
 
-/// Firestore implementation of [MemeManifestRepository] — owned by you ([ME] in M6).
+/// Supabase Postgres implementation of [MemeManifestRepository].
 ///
-/// Target document path (PRD section 7):
-/// `memes/manifest`
-///
-/// Expected shape:
-/// `{ version: int, sections: { <section>: [{ id, file, size }] } }`
-class FirestoreMemeManifestRepository implements MemeManifestRepository {
-  FirestoreMemeManifestRepository(this.firestore);
+/// Reads the single `id = 'manifest'` row from `public.meme_manifest`:
+/// `{ id: 'manifest', version: int, sections: { <section>: [{ id, file, size }] } }`.
+class SupabaseMemeManifestRepository implements MemeManifestRepository {
+  SupabaseMemeManifestRepository([this._client]);
 
-  final FirebaseFirestore firestore;
+  final SupabaseClient? _client;
+
+  SupabaseClient get _db => _client ?? Supabase.instance.client;
 
   @override
-  Future<MemeManifest?> fetchManifest() {
-    throw UnimplementedError(
-      'TODO [ME]: read memes/manifest from Firestore and return '
-      'MemeManifest.fromMap(snapshot.data()!)',
-    );
+  Future<MemeManifest?> fetchManifest() async {
+    final row = await _db
+        .from('meme_manifest')
+        .select('version, sections')
+        .eq('id', 'manifest')
+        .maybeSingle();
+    if (row == null) {
+      return null;
+    }
+    return MemeManifest.fromMap(row);
   }
 }

@@ -33,23 +33,19 @@ class WakelockPlusDriver implements WakeLockDriver {
   }
 }
 
-/// Provides the active [WakeLockDriver].
+
 final wakeLockDriverProvider = Provider<WakeLockDriver>((ref) {
   return const WakelockPlusDriver();
 });
 
-/// Computes the exact delay from [now] until the next wall-clock minute boundary
-/// (`:00.000`), always between `1 ms` and `60,000 ms`.
+
 Duration durationUntilNextMinuteBoundary(DateTime now) {
   final elapsedInMinuteMs = now.second * 1000 + now.millisecond;
   final remainingMs = 60000 - elapsedInMinuteMs;
   return Duration(milliseconds: remainingMs <= 0 ? 60000 : remainingMs);
 }
 
-/// Emits [DateTime] immediately and then once at each minute boundary.
-///
-/// Updates once per minute (never per second) to minimize OLED/CPU battery draw
-/// in Clock mode (M5).
+
 Stream<DateTime> minuteBoundaryStream({
   DateTime Function()? now,
 }) async* {
@@ -79,8 +75,6 @@ const List<Alignment> clockBurnInPositions = <Alignment>[
   Alignment(0.0, 0.16),
 ];
 
-/// Returns a burn-in shift [Alignment] that steps every [shiftIntervalMinutes]
-/// minutes (default 3 minutes).
 Alignment burnInAlignmentForTime(
   DateTime time, {
   int shiftIntervalMinutes = 3,
@@ -90,8 +84,7 @@ Alignment burnInAlignmentForTime(
   return clockBurnInPositions[bucket % clockBurnInPositions.length];
 }
 
-/// Formats remaining focus milliseconds as a minute-granularity label
-/// (e.g., `25 min`, `1h 05m`).
+
 String formatClockRemainingMinutes(int remainingMs) {
   if (remainingMs <= 0) return '0 min';
   final totalMinutes = (remainingMs / 60000).ceil();

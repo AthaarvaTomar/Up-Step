@@ -8,15 +8,18 @@ import '../../data/limits_repository.dart';
 import '../../native/blocker_channel.dart';
 import '../../native/blocker_sync_service.dart';
 import '../../native/installed_app.dart';
+import '../../data/supabase_limits_repository.dart';
 import 'limit_rules.dart';
 import 'limits_stream_provider.dart';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-
-import '../../data/firestore_limits_repository.dart';
-
 final limitsRepositoryProvider = Provider<LimitsRepository>((ref) {
-  return FirestoreLimitsRepository(FirebaseFirestore.instance);
+  final client = ref.watch(supabaseClientProvider);
+  if (client == null) {
+    final stub = StubLimitsRepository();
+    ref.onDispose(stub.dispose);
+    return stub;
+  }
+  return SupabaseLimitsRepository(client);
 });
 
 final blockerChannelProvider = Provider<BlockerChannel>((ref) {

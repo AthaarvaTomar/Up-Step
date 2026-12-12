@@ -2,25 +2,36 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../data/meme_manifest.dart';
 import '../../data/meme_manifest_repository.dart';
+import '../../supabase_options.dart';
 
 /// Default ~100 MB local meme cache cap (PRD section 4.4).
 const int defaultMaxMemeCacheBytes = 100 * 1024 * 1024;
 
-/// Abstraction for downloading a file from Firebase Storage to [destination].
+/// Abstraction for downloading a meme file to [destination].
 abstract interface class MemeFileDownloader {
   Future<void> download(String storagePath, File destination);
 }
 
-/// Firebase Storage implementation of [MemeFileDownloader].
-class FirebaseStorageMemeDownloader implements MemeFileDownloader {
-  FirebaseStorageMemeDownloader(this.storage);
+/// Supabase Storage (and direct HTTPS URL) implementation of [MemeFileDownloader].
+///
+/// Downloads objects from the [bucket] (`memes` by default), stripping any
+/// leading `memes/` prefix produced by [MemeManifestEntry.storagePathFor] so
+/// folders live directly at `<section>/<file>` inside the bucket.
+class SupabaseStorageMemeDownloader implements MemeFileDownloader {
+  SupabaseStorageMemeDownloader({
+    this.client,
+    this.bucket = SupabaseOptions.memesBucket,
+  });
 
-  final FirebaseStorage storage;
+  final SupabaseClient? client;
+  final String bucket;
+
+  SupabaseClient get _supabase => client ?? Supabase.instance.client;
 
   @override
   Future<void> download(String storagePath, File destination) async {
@@ -29,7 +40,33 @@ class FirebaseStorageMemeDownloader implements MemeFileDownloader {
     if (await tempFile.exists()) {
       await tempFile.delete();
     }
-    await storage.ref(storagePath).writeToFile(tempFile);
+
+    if (storagePath.startsWith('http://') ||
+        storagePath.startsWith('https://')) {
+      final httpClient = HttpClient();
+      try {
+        final request = await httpClient.getUrl(Uri.parse(storagePath));
+        final response = await request.close();
+        if (response.statusCode != HttpStatus.ok) {
+          throw HttpException(
+            'Meme download failed (${response.statusCode})',
+            uri: Uri.parse(storagePath),
+          );
+        }
+        final sink = tempFile.openWrite();
+        await response.pipe(sink);
+      } finally {
+        httpClient.close();
+      }
+    } else {
+      final prefix = '$bucket/';
+      final objectPath = storagePath.startsWith(prefix)
+          ? storagePath.substring(prefix.length)
+          : storagePath;
+      final bytes = await _supabase.storage.from(bucket).download(objectPath);
+      await tempFile.writeAsBytes(bytes, flush: true);
+    }
+
     await tempFile.rename(destination.path);
   }
 }
